@@ -11,21 +11,29 @@
     f.save("figures/01_flow.svg", desc="入力からエンコーダまでの流れ")   # 警告を表示する
 
 方針:
-- 座標はすべて手で決める（自動レイアウトはしない）。そのかわり save() が
+- 手で決めるのは部品の置き場所だけ（自動レイアウトはしない）。box などは位置（Node）を返すので、
+  矢印は connect(a, b)、並びは row()・col() に任せ、端の座標を足し引きしない（2026-12-02）。そのかわり save() が
   「箱からはみ出した文字」「キャンバスの外に出た要素」「線（矢印・折れ線・箱の枠）が重なった文字」
   「最終の大きさで小さすぎる字」「背景との対比が低い文字」「白黒で見分けられない系列」などを
   警告するので、直してから描き直す。検査は check_svg.py と同じものを使う。
 - 色は役割ごとに決まっている（KINDS / SERIES）。既定は Okabe-Ito の配色（2026-11-15）。
   前の配色は、スクリプトの先頭で 1 回 set_palette("legacy") を呼ぶと、そのあとの図すべてに効く
   1 枚だけなら Fig(..., palette="legacy")。
+- 組み立ての部品: 字の中の m^{d}・CO_{2}・**太字**、枝分かれと合流（fan・fan_in）、囲み枠（frame）、マスの表（cells）、
+  目盛りの軸（ruler）、量子回路（circuit）、自由な形（poly・curve・tube・ellipse・leader）、名札 tag= と
+  save(focus=)・save_variants()・save_steps()（その名札だけ残してほかを薄くした版・順に見せる版）。
+  体の図の束（heart・spine・membrane、BODY_KINDS: artery・vein・nerve ほか）もある。
 - 統計は計算しない。平均・区間・誤差は呼ぶ側（プロジェクトの解析）が渡す。
   dot_strip だけは、平均を渡さなければ点の算術平均を使う（区間は必ず渡す）。
 """
 
 from __future__ import annotations
 
+import functools
 import math
 import random
+import re
+from contextlib import contextmanager
 from pathlib import Path
 
 FONT = "'Hiragino Sans','Noto Sans CJK JP','Noto Sans JP','Yu Gothic',sans-serif"
@@ -85,6 +93,22 @@ PALETTES = {
         "compare": None,
     },
 }
+# 教材の図（解剖・生理・薬理）の役割。教科書の約束（動脈は赤、静脈は青、神経は黄、リンパは緑）に合わせる。
+# どの配色でも使える（Fig.kinds に入る）。実験のグラフには使わない（グラフは「主役だけ青」のまま）。
+# 赤と緑は色覚の違いで見分けにくいので、色だけに頼らず名前を書く。線は白地との対比 3 以上、塗りの上の字は INK。
+BODY_KINDS = {
+    "artery": ("#F4C7C3", "#C0392B"),  # 動脈・酸素の多い血液（赤）
+    "vein": ("#C9DCF2", "#2F6DB5"),    # 静脈・酸素の少ない血液（青）
+    "nerve": ("#FBEAA0", "#8F7300"),   # 神経（黄）
+    "lymph": ("#CFE8D2", "#2E8B57"),   # リンパ（緑）
+    "bone": ("#E6D9C2", "#8A7658"),    # 骨・軟骨（ベージュ）
+    "muscle": ("#E8B4AC", "#A14A40"),  # 筋・心筋（赤茶）
+    "fat": ("#FBF2CC", "#9C8230"),     # 脂肪・脂質の膜（淡い黄）
+    "organ": ("#F0D5D0", "#A8635C"),   # そのほかの臓器・軟部組織（淡い桃）
+    "air": ("#EEF3F6", "#6E7F8D"),     # 空気の入る所（肺・気道）。静脈の青と紛れないよう、青みのある灰
+    "fluid": ("#C4E9F0", "#1B8298"),   # 液体（心嚢液・髄液・胸水）。静脈の青と紛れないよう、水色（青緑寄り）
+}
+
 _ALIAS = {"okabe": "okabe_ito", "okabe-ito": "okabe_ito", "oi": "okabe_ito", "old": "legacy"}
 _DEFAULT = ["okabe_ito"]  # set_palette() で変える
 
@@ -98,7 +122,7 @@ def _palette_name(name: str | None) -> str:
 
 
 # 役割の色（いまの既定の配色）。set_palette() で中身が入れ替わる（import 済みの名前にも効く）。
-KINDS = dict(PALETTES["okabe_ito"]["kinds"])
+KINDS = {**BODY_KINDS, **PALETTES["okabe_ito"]["kinds"]}
 SERIES = list(PALETTES["okabe_ito"]["series"])
 
 
@@ -110,6 +134,7 @@ def set_palette(name: str) -> str:
     key = _palette_name(name)
     _DEFAULT[0] = key
     KINDS.clear()
+    KINDS.update(BODY_KINDS)
     KINDS.update(PALETTES[key]["kinds"])
     SERIES[:] = PALETTES[key]["series"]
     return key
@@ -169,8 +194,64 @@ def text_color(color: str, bg: str = "#ffffff") -> str:
     return color if contrast(color, bg) >= 4.5 else INK
 
 
+# ---------- 書式つきの文字（2026-12-02） ----------
+# text()・box() などの文字の中で使える印:
+#   CO_{2}   下付き        Ca^{2+}   上付き        **太字**   その部分だけ太字
+# Unicode の ₂ は数字と + − しか無く、K_{m}・P_{O2} が書けないので、印で書く。
+# 描くときは <tspan dy= font-size=> にする（baseline-shift は使わない。PDF や PowerPoint への変換でも崩れない）。
+SUB_SCALE = 0.7   # 下付き・上付きの字の大きさ（もとの字に対する割合）
+SUB_DY = 0.22     # 下付きを下げる量（em）
+SUP_DY = 0.38     # 上付きを上げる量（em）
+_RICH_RE = re.compile(r"\*\*(.+?)\*\*|([_^])\{([^{}]*)\}")
+
+
+def rich_parts(s: str, bold: bool = False) -> list[tuple[str, bool, str]]:
+    """書式の印のある文字を、(文字, 太字か, "" か "sub" か "sup") の列にする。"""
+    out: list[tuple[str, bool, str]] = []
+    pos = 0
+    for m in _RICH_RE.finditer(s):
+        if m.start() > pos:
+            out.append((s[pos:m.start()], bold, ""))
+        if m.group(1) is not None:
+            out.extend(rich_parts(m.group(1), True))
+        else:
+            out.append((m.group(3), bold, "sub" if m.group(2) == "_" else "sup"))
+        pos = m.end()
+    if pos < len(s):
+        out.append((s[pos:], bold, ""))
+    return out
+
+
+def plain(s: str) -> str:
+    """書式の印を取った文字（警告の文や長さの見積もり用）。"""
+    s = str(s)
+    return "".join(t for t, _b, _sh in rich_parts(s)) if _RICH_RE.search(s) else s
+
+
+def _rich_svg(line: str, size: float, bold: bool) -> str:
+    out, cur = [], 0.0
+    for t, b, sh in rich_parts(line):
+        off = round({"": 0.0, "sub": SUB_DY * size, "sup": -SUP_DY * size}[sh], 1)
+        attrs = ""
+        if abs(off - cur) > 1e-9:
+            attrs += f' dy="{off - cur:.1f}"'
+            cur = off
+        if sh:
+            attrs += f' font-size="{size * SUB_SCALE:.1f}" data-s="{sh}"'
+        if b and not bold:
+            attrs += ' font-weight="bold"'
+        out.append(f"<tspan{attrs}>{esc(t)}</tspan>" if attrs else esc(t))
+    return "".join(out)
+
+
 def text_width(s: str, size: float, bold: bool = False) -> float:
-    """文字幅のおおまかな見積もり（px）。全角 ≈ 1.0em、半角 ≈ 0.6em。"""
+    """文字幅のおおまかな見積もり（px）。全角 ≈ 1.0em、半角 ≈ 0.6em。書式の印（_{ } ^{ } ** **）は幅に数えない。"""
+    if _RICH_RE.search(s):
+        return sum(_plain_width(t, size * (SUB_SCALE if sh else 1.0), bold or b) for t, b, sh in rich_parts(s))
+    return _plain_width(s, size, bold)
+
+
+def _plain_width(s: str, size: float, bold: bool = False) -> float:
     w = 0.0
     for c in s:
         o = ord(c)
@@ -272,6 +353,220 @@ def _seg_hit(seg, box) -> bool:
     return False
 
 
+# ---------- 部品の位置（2026-12-02） ----------
+_NORMAL = {"top": (0.0, -1.0), "bottom": (0.0, 1.0), "left": (-1.0, 0.0), "right": (1.0, 0.0)}
+
+
+class Node:
+    """描いた部品の位置。box・circle・poly・row などが返す。connect() に渡すと、端の座標を計算せずにつなげる。
+    l・r・t・b（左右上下の端）、cx・cy（中心）、w・h、top・bottom・left・right・center（辺の真ん中の点）。
+    c は名前を置く点（多角形は重心）。"""
+    __slots__ = ("x", "y", "w", "h", "c")
+
+    def __init__(self, x, y, w, h, c=None):
+        self.x, self.y, self.w, self.h = float(x), float(y), float(w), float(h)
+        self.c = c if c is not None else (self.x + self.w / 2, self.y + self.h / 2)
+
+    l = property(lambda self: self.x)  # noqa: E741
+    r = property(lambda self: self.x + self.w)
+    t = property(lambda self: self.y)
+    b = property(lambda self: self.y + self.h)
+    cx = property(lambda self: self.x + self.w / 2)
+    cy = property(lambda self: self.y + self.h / 2)
+    top = property(lambda self: (self.cx, self.t))
+    bottom = property(lambda self: (self.cx, self.b))
+    left = property(lambda self: (self.l, self.cy))
+    right = property(lambda self: (self.r, self.cy))
+    center = property(lambda self: (self.cx, self.cy))
+
+    def side(self, name: str, frac: float = 0.5) -> tuple[float, float]:
+        """辺の上の点。frac は辺に沿った位置（0〜1。top・bottom は左から、left・right は上から）。"""
+        if name == "top":
+            return (self.x + self.w * frac, self.y)
+        if name == "bottom":
+            return (self.x + self.w * frac, self.y + self.h)
+        if name == "left":
+            return (self.x, self.y + self.h * frac)
+        if name == "right":
+            return (self.x + self.w, self.y + self.h * frac)
+        raise ValueError(f"辺は {sorted(_NORMAL)} のどれか（受け取った値: {name!r}）")
+
+    def __iter__(self):
+        return iter((self.x, self.y, self.w, self.h))
+
+    @staticmethod
+    def union(nodes) -> "Node":
+        """部品の列をまとめて囲む箱（入れ子の列でもよい）。"""
+        flat = list(_flat(nodes))
+        if not flat:
+            raise ValueError("union に部品が無い")
+        x0, y0 = min(n.l for n in flat), min(n.t for n in flat)
+        return Node(x0, y0, max(n.r for n in flat) - x0, max(n.b for n in flat) - y0)
+
+    def grow(self, d: float, top: float | None = None) -> "Node":
+        """四方へ d だけ広げた箱（top を渡すと上だけその量）。"""
+        t = d if top is None else top
+        return Node(self.x - d, self.y - t, self.w + 2 * d, self.h + d + t)
+
+    def __repr__(self):
+        return f"Node(x={self.x:g}, y={self.y:g}, w={self.w:g}, h={self.h:g})"
+
+
+def _flat(nodes):
+    if isinstance(nodes, Node):
+        yield nodes
+    elif isinstance(nodes, dict):
+        for v in nodes.values():
+            yield from _flat(v)
+    elif isinstance(nodes, (list, tuple)):
+        for v in nodes:
+            yield from _flat(v)
+
+
+class Scale:
+    """ruler() が返す目盛り。sc(値) で軸の上の座標（横の軸は x、縦の軸は y）、sc.at(値) で軸の上の点 (x, y)。"""
+
+    def __init__(self, lo, hi, p0, p1, fixed, vertical, log):
+        self.lo, self.hi, self.p0, self.p1, self.fixed, self.vertical, self.log = lo, hi, p0, p1, fixed, vertical, log
+
+    def __call__(self, v: float) -> float:
+        if self.log:
+            t = (math.log10(v) - math.log10(self.lo)) / (math.log10(self.hi) - math.log10(self.lo))
+        else:
+            t = (v - self.lo) / (self.hi - self.lo)
+        return self.p0 + (self.p1 - self.p0) * t
+
+    def at(self, v: float) -> tuple[float, float]:
+        return (self.fixed, self(v)) if self.vertical else (self(v), self.fixed)
+
+
+def _auto_sides(A: "Node", B: "Node") -> tuple[str, str]:
+    """横と縦のうち、すき間の広いほうへ出す（どちらも重なっていれば、中心のずれの大きいほう）。"""
+    hgap = max(B.l - A.r, A.l - B.r)
+    vgap = max(B.t - A.b, A.t - B.b)
+    if hgap <= 0 and vgap <= 0:
+        horiz = abs(B.cx - A.cx) >= abs(B.cy - A.cy)
+    else:
+        horiz = hgap >= vgap
+    if horiz:
+        return ("right", "left") if B.cx >= A.cx else ("left", "right")
+    return ("bottom", "top") if B.cy >= A.cy else ("top", "bottom")
+
+
+def _taggable(fn):
+    """部品を描く関数に tag= を足す。tag="肺循環" や tag=("肺循環", "右心系") を渡すと、その部品に名札が付き、
+    save(focus="肺循環") でほかの名札の部品を薄くできる。"""
+    @functools.wraps(fn)
+    def wrap(self, *a, tag=None, **k):
+        return self._tagged(tag, fn, self, *a, **k)
+    return wrap
+
+
+def _fit_w(label: str, size: float, sub_size: float | None = None, pad: float = 16) -> float:
+    """名前が入る箱の幅（2 行目以降は小さい字で見積もる）。"""
+    lines = str(label).split("\n")
+    sub = sub_size or max(11, size - 2)
+    w = max(text_width(ln, size if i == 0 else sub, i == 0 and len(lines) > 1) for i, ln in enumerate(lines))
+    return float(math.ceil((w + 2 * pad) / 2) * 2)
+
+
+def _round_d(pts, r: float) -> str:
+    """折れ線の角を半径 r で丸めた path の d。"""
+    d = f"M{pts[0][0]:.1f},{pts[0][1]:.1f}"
+    for i in range(1, len(pts) - 1):
+        (ax, ay), (px, py), (bx, by) = pts[i - 1], pts[i], pts[i + 1]
+        l1, l2 = math.hypot(px - ax, py - ay), math.hypot(bx - px, by - py)
+        rr = min(r, l1 / 2, l2 / 2)
+        if rr < 0.5 or l1 == 0 or l2 == 0:
+            d += f" L{px:.1f},{py:.1f}"
+            continue
+        qx, qy = px - (px - ax) / l1 * rr, py - (py - ay) / l1 * rr
+        ex, ey = px + (bx - px) / l2 * rr, py + (by - py) / l2 * rr
+        d += f" L{qx:.1f},{qy:.1f} Q{px:.1f},{py:.1f} {ex:.1f},{ey:.1f}"
+    return d + f" L{pts[-1][0]:.1f},{pts[-1][1]:.1f}"
+
+
+def _cr(pts, i, closed):
+    """点 i から i+1 までの 3 次ベジエの制御点（Catmull-Rom）。"""
+    n = len(pts)
+    p1, p2 = pts[i % n], pts[(i + 1) % n]
+    p0 = pts[(i - 1) % n] if (closed or i > 0) else p1
+    p3 = pts[(i + 2) % n] if (closed or i + 2 < n) else p2
+    c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
+    c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
+    return p1, c1, c2, p2
+
+
+def _smooth_d(pts, closed: bool) -> str:
+    """点の列をなめらかに通る path の d。"""
+    d = f"M{pts[0][0]:.1f},{pts[0][1]:.1f}"
+    for i in range(len(pts) if closed else len(pts) - 1):
+        _p1, c1, c2, p2 = _cr(pts, i, closed)
+        d += f" C{c1[0]:.1f},{c1[1]:.1f} {c2[0]:.1f},{c2[1]:.1f} {p2[0]:.1f},{p2[1]:.1f}"
+    return d + (" Z" if closed else "")
+
+
+def _sample(pts, smooth: bool, steps: int = 10):
+    """中心線を細かい点の列にする（tube の輪郭を作る）。"""
+    if not smooth:
+        out = []
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            out += [(ax + (bx - ax) * k / steps, ay + (by - ay) * k / steps) for k in range(steps)]
+        return out + [pts[-1]]
+    out = []
+    for i in range(len(pts) - 1):
+        p1, c1, c2, p2 = _cr(pts, i, False)
+        for k in range(steps):
+            t = k / steps
+            u = 1 - t
+            out.append((u ** 3 * p1[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t ** 3 * p2[0],
+                        u ** 3 * p1[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t ** 3 * p2[1]))
+    return out + [pts[-1]]
+
+
+def _centroid(pts) -> tuple[float, float]:
+    """多角形の重心（面積が 0 なら点の平均）。"""
+    a = cx = cy = 0.0
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+        cr = x0 * y1 - x1 * y0
+        a += cr
+        cx += (x0 + x1) * cr
+        cy += (y0 + y1) * cr
+    if abs(a) < 1e-9:
+        return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+    return (cx / (3 * a), cy / (3 * a))
+
+
+def _marker2_def(color: str, size: float) -> tuple[str, str]:
+    mid = f"h{color.lstrip('#')}_{round(size * 10)}"
+    return mid, (f'<defs><marker id="{mid}" viewBox="0 0 10 10" refX="1" refY="5" markerUnits="userSpaceOnUse" '
+                 f'markerWidth="{size:g}" markerHeight="{size:g}" orient="auto-start-reverse">'
+                 f'<path d="M0,0 L10,5 L0,10 z" fill="{color}"/></marker></defs>')
+
+
+def _marker_def(color: str) -> tuple[str, str]:
+    mid = "a" + color.lstrip("#")
+    return mid, (f'<defs><marker id="{mid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
+                 f'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{color}"/>'
+                 f"</marker></defs>")
+
+
+def _gray(color: str) -> str:
+    """同じ明るさ（相対輝度）の灰色。"""
+    lum = rel_lum(color)
+    v = 12.92 * lum if lum <= 0.0031308 else 1.055 * lum ** (1 / 2.4) - 0.055
+    return "#" + f"{max(0, min(255, round(v * 255))):02X}" * 3
+
+
+@contextmanager
+def _null():
+    yield
+
+
+_TAG_OPEN = re.compile(r'^<g data-tag="([^"]*)">$')
+_TAG_CLOSE = "</g><!--tag-->"
+
+
 class Fig:
     def __init__(self, width: int, height: int, title: str | None = None, title_size: int = 19,
                  place_mm: float | None = None, target: str = "md", display_px: float | None = None,
@@ -282,10 +577,11 @@ class Fig:
         self.parts: list[str] = []
         self.warnings: list[str] = []
         self._markers: set[str] = set()
+        self._tags: set[str] = set()
         self._text_boxes: list[tuple[float, float, float, float, str]] = []
         self.palette = _palette_name(palette)
         pal = PALETTES[self.palette]
-        self.kinds = dict(pal["kinds"])
+        self.kinds = {**BODY_KINDS, **pal["kinds"]}
         self.series = list(pal["series"])
         self._emph, self._dim, self._compare = pal["emph"], pal["dim"], pal["compare"]
         if target not in MIN_PT:
@@ -310,21 +606,47 @@ class Fig:
         if x0 < -1 or y0 < -1 or x1 > self.W + 1 or y1 > self.H + 1:
             self.warnings.append(f"キャンバスの外に出ている: {what} ({x0:.0f},{y0:.0f})-({x1:.0f},{y1:.0f})")
 
-    def raw(self, svg: str) -> None:
+    def raw(self, svg: str, bbox: tuple[float, float, float, float] | None = None) -> None:
+        """SVG の要素をそのまま足す（svglib に無い形を手で書くとき）。bbox=(x0, y0, x1, y1) を渡すと、
+        キャンバスの外に出ていないかを確かめる。線と文字の重なり・対比などの検査は、手で書いた要素にも効く。"""
         self.parts.append(svg)
+        if bbox:
+            self._track(*bbox, "raw の要素")
 
+    # ---------- 名札と強調（2026-12-02） ----------
+    @contextmanager
+    def tag(self, *names: str):
+        """with f.tag("肺循環"): の中で描いた部品すべてに名札を付ける（グラフにも使える）。
+        名札は save(focus=…) で「それ以外を薄くする」ために使う。1 つの部品に名札を 2 つ以上付けてよい。"""
+        self._tags.update(names)
+        self.parts.append(f'<g data-tag="{_attr("|".join(n.replace("|", "／") for n in names))}">')
+        try:
+            yield self
+        finally:
+            self.parts.append(_TAG_CLOSE)
+
+    def _tagged(self, tag, fn, *a, **k):
+        if tag is None:
+            return fn(*a, **k)
+        with self.tag(*([tag] if isinstance(tag, str) else tag)):
+            return fn(*a, **k)
+
+    @_taggable
     def text(self, x, y, s, size=14, anchor="middle", color=INK, bold=False, italic=False, rotate=None,
-             halo=False):
-        """指定した座標にテキストを配置する。halo=True で白い縁取りを付ける。"""
+             halo=False, rich=True):
+        """指定した座標にテキストを配置する。halo=True で白い縁取りを付ける。
+        書式の印：CO_{2}（下付き）・Ca^{2+}（上付き）・**太字**。印をそのまま字として出したいときは rich=False。"""
         lines = str(s).split("\n")
         for i, line in enumerate(lines):
             yy = y + i * size * 1.35
-            w = text_width(line, size, bold)
+            marked = rich and bool(_RICH_RE.search(line))
+            w = text_width(line, size, bold) if rich else _plain_width(line, size, bold)
+            shown = plain(line) if marked else line
             x0 = x - (w / 2 if anchor == "middle" else (w if anchor == "end" else 0))
             if rotate is None:
-                self._track(x0, yy - size, x0 + w, yy + 3, f"文字「{line[:16]}」")
+                self._track(x0, yy - size, x0 + w, yy + 3, f"文字「{shown[:16]}」")
                 if line.strip():
-                    self._text_boxes.append((x0, yy - size * 0.9, x0 + w, yy + size * 0.25, line))
+                    self._text_boxes.append((x0, yy - size * 0.9, x0 + w, yy + size * 0.25, shown))
             attrs = f'x="{x:.1f}" y="{yy:.1f}" font-size="{size}" text-anchor="{anchor}"'
             if color != INK:
                 attrs += f' fill="{color}"'
@@ -336,20 +658,32 @@ class Fig:
                 attrs += f' transform="rotate({rotate} {x:.1f} {yy:.1f})"'
             if halo:
                 attrs += ' stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke"'
-            self.parts.append(f"<text {attrs}>{esc(line)}</text>")
+            self.parts.append(f"<text {attrs}>{_rich_svg(line, size, bold) if marked else esc(line)}</text>")
 
+    @_taggable
     def box(self, x, y, w, h, kind="data", label="", size=15, bold_first=True, dashed=False,
-            sub_size=None, rx=8, stroke_width=1.5):
-        """役割 kind の角丸の箱と、中央ぞろえの文字。label の 2 行目以降は小さめ・灰色。"""
+            sub_size=None, rx=8, stroke_width=1.5, center=False, shape="rect"):
+        """役割 kind の角丸の箱と、中央ぞろえの文字。label の 2 行目以降は小さめ・灰色。
+        w="auto" で名前に合わせた幅にする。center=True で (x, y) を箱の中心として置く。
+        shape: "rect"（既定）・"pill"（始まりと終わり）・"diamond"（判断・分かれ目）・"cylinder"（データの置き場・DB）・
+        "doc"（文書・ファイル）・"hex"（準備・設定）。形で意味を分けると、色を増やさずに済む。
+        箱の位置（Node）を返す。connect(a, b) に渡せば、矢印の端の座標を計算しなくてよい。"""
+        if w == "auto":
+            w = _fit_w(label, size, sub_size) * (1.5 if shape == "diamond" else 1.0)
+        if center:
+            x, y = x - w / 2, y - h / 2
+        node = Node(x, y, w, h)
         fill, stroke = self.kinds[kind]
         dash = ' stroke-dasharray="5 4"' if dashed else ""
+        if shape != "rect":
+            return self._shaped_box(node, shape, fill, stroke, dash, stroke_width, label, size, sub_size, bold_first)
         self.parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{rx}" '
             f'fill="{fill}" stroke="{stroke}" stroke-width="{stroke_width}"{dash}/>'
         )
         self._track(x, y, x + w, y + h, f"箱「{label[:16]}」")
         if not label:
-            return
+            return node
         lines = label.split("\n")
         sub_size = sub_size or max(11, size - 2)
         sizes = [size] + [sub_size] * (len(lines) - 1)
@@ -365,18 +699,69 @@ class Fig:
             color = INK if i == 0 else "#444444"
             self.text(x + w / 2, yy, line, size=s, bold=bold, color=color)
             yy += s * 1.3
+        return node
+
+    def _shaped_box(self, node, shape, fill, stroke, dash, sw, label, size, sub_size, bold_first):
+        x, y, w, h = node
+        cx, cy = x + w / 2, y + h / 2
+        st = f'fill="{fill}" stroke="{stroke}" stroke-width="{sw}" stroke-linejoin="round"{dash}'
+        usable, ty = w - 14, cy   # 字に使える幅と、字の上下の中心
+        if shape == "pill":
+            self.parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{h / 2:.1f}" {st}/>')
+            usable = w - h * 0.5
+        elif shape == "diamond":
+            self.parts.append(f'<path d="M{cx:.1f},{y:.1f} L{x + w:.1f},{cy:.1f} L{cx:.1f},{y + h:.1f} L{x:.1f},{cy:.1f} Z" {st}/>')
+            usable = w * 0.62
+        elif shape == "hex":
+            k = min(h / 2, w * 0.14)
+            self.parts.append(f'<path d="M{x + k:.1f},{y:.1f} L{x + w - k:.1f},{y:.1f} L{x + w:.1f},{cy:.1f} L{x + w - k:.1f},{y + h:.1f} '
+                              f'L{x + k:.1f},{y + h:.1f} L{x:.1f},{cy:.1f} Z" {st}/>')
+            usable = w - 2 * k
+        elif shape == "cylinder":
+            ry = min(9.0, h * 0.16)
+            self.parts.append(f'<path d="M{x:.1f},{y + ry:.1f} L{x:.1f},{y + h - ry:.1f} A{w / 2:.1f},{ry:.1f} 0 0 0 {x + w:.1f},{y + h - ry:.1f} '
+                              f'L{x + w:.1f},{y + ry:.1f}" {st}/>')
+            self.parts.append(f'<ellipse cx="{cx:.1f}" cy="{y + ry:.1f}" rx="{w / 2:.1f}" ry="{ry:.1f}" {st}/>')
+            ty = cy + ry * 0.7
+        elif shape == "doc":
+            k = min(8.0, h * 0.14)
+            self.parts.append(f'<path d="M{x:.1f},{y:.1f} L{x + w:.1f},{y:.1f} L{x + w:.1f},{y + h - k:.1f} '
+                              f'Q{x + w * 0.75:.1f},{y + h - 3 * k:.1f} {cx:.1f},{y + h - k:.1f} '
+                              f'Q{x + w * 0.25:.1f},{y + h + k:.1f} {x:.1f},{y + h - k:.1f} Z" {st}/>')
+            ty = cy - k * 0.5
+        else:
+            raise ValueError('shape は "rect"・"pill"・"diamond"・"cylinder"・"doc"・"hex" のどれか')
+        self._track(x, y, x + w, y + h, f"箱「{label[:16]}」")
+        if not label:
+            return node
+        lines = label.split("\n")
+        sub_size = sub_size or max(11, size - 2)
+        sizes = [size] + [sub_size] * (len(lines) - 1)
+        total = sum(s_ * 1.3 for s_ in sizes)
+        yy = ty - total / 2 + sizes[0] * 1.0
+        for i, (line, s_) in enumerate(zip(lines, sizes)):
+            bold = bold_first and i == 0 and len(lines) > 1
+            tw = text_width(line, s_, bold)
+            if tw > usable:
+                self.warnings.append(f"箱からはみ出しそう: 「{line}」 文字幅≈{tw:.0f}px > 形（{shape}）の中で使える幅 {usable:.0f}px")
+            self.text(cx, yy, line, size=s_, bold=bold, color=INK if i == 0 else "#444444")
+            yy += s_ * 1.3
+        return node
+
+    def role(self, name: str, color: str, fill: str | None = None, amount: float = 0.8) -> str:
+        """この図だけの役割の色を足す（例：f.role("学習", OKABE_ITO["blue"])）。塗りは color を白へ混ぜた淡い色。
+        足した名前は box・poly・connect などの kind= に使える。分野ごとの意味の色（学習・検証、売上・費用）に使う。"""
+        self.kinds[name] = (fill or tint(color, amount), color)
+        return name
 
     def _marker(self, color: str) -> str:
-        mid = "a" + color.lstrip("#")
+        mid, d = _marker_def(color)
         if mid not in self._markers:
             self._markers.add(mid)
-            self.parts.insert(0, (
-                f'<defs><marker id="{mid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
-                f'markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{color}"/>'
-                f"</marker></defs>"
-            ))
+            self.parts.insert(0, d)
         return mid
 
+    @_taggable
     def arrow(self, x1, y1, x2, y2, color=MUTED, dashed=False, width=1.5, both=False, head=True):
         """直線の矢印。箱の辺から 2〜4px 離して終わらせると矢じりがきれいに見える。"""
         mid = self._marker(color)
@@ -388,6 +773,7 @@ class Fig:
             f'stroke-width="{width}"{dash}{start}{end}/>'
         )
 
+    @_taggable
     def path_arrow(self, points, color=MUTED, dashed=False, width=1.5, head=True):
         """折れ線の矢印。points = [(x,y), ...]。箱を回り込ませたいときに使う。"""
         mid = self._marker(color)
@@ -396,25 +782,30 @@ class Fig:
         pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
         self.parts.append(f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="{width}"{dash}{end}/>')
 
+    @_taggable
     def line(self, x1, y1, x2, y2, color=GRID, width=1, dashed=False):
         dash = ' stroke-dasharray="4 4"' if dashed else ""
         self.parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{color}" stroke-width="{width}"{dash}/>')
 
+    @_taggable
     def rect(self, x, y, w, h, fill="#ffffff", stroke="none", rx=0, opacity=None, dashed=False):
         self._track(x, y, x + w, y + h, "rect")
         op = f' opacity="{opacity}"' if opacity is not None else ""
         dash = ' stroke-dasharray="5 4"' if dashed else ""
         self.parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{rx}" fill="{fill}" stroke="{stroke}"{op}{dash}/>')
+        return Node(x, y, w, h)
 
+    @_taggable
     def circle(self, cx, cy, r, kind="enc", label="", size=13, dashed=False):
         fill, stroke = self.kinds[kind]
         dash = ' stroke-dasharray="4 3"' if dashed else ""
         self.parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r}" fill="{fill}" stroke="{stroke}" stroke-width="1.8"{dash}/>')
         if label:
             self.text(cx, cy + size * 0.36, label, size=size, bold=True)
+        return Node(cx - r, cy - r, 2 * r, 2 * r)
 
     def legend(self, x, y, items, size=13, gap=26, horizontal=False, swatch="line"):
-        """items = [(色 or kind, 名前), ...]。swatch="line"（線）か "box"（箱）。
+        """items = [(色 or kind, 名前), ...]。swatch="line"（線）・"box"（箱）・"dot"（丸。塗りの色の凡例）。
         3 つ目に {"marker": "square", "dash": "7 4"} を渡すと、線に点の形と線の種類を付ける（line_chart と合わせる）。"""
         cx, cy = x, y
         for item in items:
@@ -423,6 +814,9 @@ class Fig:
             fill, stroke = self.kinds.get(col, (col, col))
             if swatch == "box":
                 self.parts.append(f'<rect x="{cx}" y="{cy-11}" width="16" height="12" rx="3" fill="{fill}" stroke="{stroke}" stroke-width="1.5"/>')
+            elif swatch == "dot":
+                self.parts.append(f'<circle cx="{cx + 8}" cy="{cy - 5}" r="6.5" fill="{stroke if col not in self.kinds else fill}" '
+                                  f'stroke="{stroke}" stroke-width="1.2"/>')
             elif style:
                 dash = f' stroke-dasharray="{style["dash"]}"' if style.get("dash") else ""
                 if style.get("line", True):  # {"line": False} で点だけ（散布図の凡例）
@@ -444,6 +838,737 @@ class Fig:
     def _note(self, x, y, s, size=12):
         """グラフの左上に注記を左寄せで置く。"""
         self.text(x, y, s, size=size, anchor="start", color=MUTED)
+
+    # ---------- つなぐ・並べる（2026-12-02） ----------
+    def _marker2(self, color: str, size: float) -> str:
+        """太さによらず大きさの決まった矢じり（connect・curve 用）。線の端から先へ 0.9 × size だけ伸びる。"""
+        mid, d = _marker2_def(color, size)
+        if mid not in self._markers:
+            self._markers.add(mid)
+            self.parts.insert(0, d)
+        return mid
+
+    def _block(self, cx, cy, label, size=13, color=INK, bold=False, anchor="middle", halo=False):
+        """(cx, cy) を上下の中心にして、複数行の文字を置く。文字の箱 Node を返す。"""
+        lines = str(label).split("\n")
+        y0 = cy - (len(lines) - 1) * size * 1.35 / 2 + size * 0.36
+        self.text(cx, y0, label, size=size, color=color, bold=bold, anchor=anchor, halo=halo)
+        w = max(text_width(ln, size, bold) for ln in lines)
+        x0 = cx - (w / 2 if anchor == "middle" else (w if anchor == "end" else 0))
+        hh = len(lines) * size * 1.35
+        return Node(x0, cy - hh / 2, w, hh)
+
+    @_taggable
+    def connect(self, a, b, sa=None, sb=None, color=None, kind=None, width=1.5, dashed=False, head=True,
+                both=False, route="ortho", r=10, gap=3, fa=0.5, fb=0.5, via=None, mid=None, bend=28,
+                label="", size=13, label_side="auto", label_pos=0.5, label_seg=None, label_color=None,
+                chip=False, chip_kind=None, snap=16):
+        """2 つの部品（box などが返す Node か、点 (x, y)）を矢印でつなぐ。端の座標を計算しなくてよい。
+        向かい合う辺のずれが snap（px）以下なら、段をつけずにまっすぐ結ぶ（小さい部品の中心に合わせる）。
+        相手が 1.8 倍より大きい部品（共通の層・全体の枠）で、こちらの中心がその辺の範囲に入るときも、まっすぐ入る。snap=0 で切る。
+        sa・sb: 出る辺と入る辺（"top"・"bottom"・"left"・"right"）。省くと位置の関係から決める。
+        fa・fb: 辺のどこから出入りするか（0〜1、0.5 が真ん中）。
+        route: "ortho"（縦と横の折れ線、角は半径 r で丸める）・"straight"（まっすぐ）・"curve"（なめらかな曲線）。
+        via: 途中で通る点の列（折れ方を自分で決めたいとき）。mid: コの字・Z 字の中央の線の位置（x か y）。
+        kind: 線の色を役割から取る（"artery"・"vein" など）。color を渡せばそれを使う。
+        label: 線に添える名前。chip=True で、線の上に小さな札として置く（弁・酵素・受容体など、通り道にあるもの）。
+        label_side: "auto"・"left"・"right"・"above"・"below"。label_seg: 何番目の線分に置くか（省くといちばん長い線分）。
+        札または名前の箱（Node）を返す。名前が無ければ None。"""
+        A = a if isinstance(a, Node) else Node(a[0], a[1], 0, 0)
+        B = b if isinstance(b, Node) else Node(b[0], b[1], 0, 0)
+        if sa is None or sb is None:
+            auto = _auto_sides(A, B)
+            sa, sb = sa or auto[0], sb or auto[1]
+        for s_ in (sa, sb):
+            if s_ not in _NORMAL:
+                raise ValueError(f"辺は {sorted(_NORMAL)} のどれか（受け取った値: {s_!r}）")
+        col = color or (self.kinds[kind][1] if kind else MUTED)
+        hs = round(max(10.0, 2.5 * width + 5) * 2) / 2 if (head or both) else 0.0
+        na, nb = _NORMAL[sa], _NORMAL[sb]
+        g0 = gap if both else 0.0
+        p0 = A.side(sa, fa)
+        p1 = B.side(sb, fb)
+        if route == "ortho" and not via and snap and fa == 0.5 and fb == 0.5 and sa != sb:
+            for k, lo_, hi_, ext_ in ((1, "t", "b", "h"), (0, "l", "r", "w")):
+                if (sa in ("left", "right")) != (k == 1) or (sb in ("left", "right")) != (k == 1):
+                    continue
+                ea, eb = getattr(A, ext_), getattr(B, ext_)
+                big = min(ea, eb) > 0 and max(ea, eb) >= 1.8 * min(ea, eb)
+                if abs(p0[k] - p1[k]) < 0.5 or not (abs(p0[k] - p1[k]) <= snap or big):
+                    continue
+                if getattr(A, ext_) >= getattr(B, ext_) and getattr(A, lo_) + 6 <= p1[k] <= getattr(A, hi_) - 6:
+                    p0 = (p0[0], p1[1]) if k == 1 else (p1[0], p0[1])
+                elif getattr(B, lo_) + 6 <= p0[k] <= getattr(B, hi_) - 6:
+                    p1 = (p1[0], p0[1]) if k == 1 else (p0[0], p1[1])
+        g1 = gap if head else 0.0
+        if route == "straight" and not via:   # まっすぐの線は、線の向きに沿って端を離す
+            L0 = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) or 1.0
+            ux, uy = (p1[0] - p0[0]) / L0, (p1[1] - p0[1]) / L0
+            p0 = (p0[0] + ux * g0, p0[1] + uy * g0)
+            p1 = (p1[0] - ux * g1, p1[1] - uy * g1)
+        else:
+            p0 = (p0[0] + na[0] * g0, p0[1] + na[1] * g0)
+            p1 = (p1[0] + nb[0] * g1, p1[1] + nb[1] * g1)
+        hz = ("left", "right")
+        if via:
+            pts = [p0, *[tuple(v) for v in via], p1]
+        elif route in ("straight", "curve"):
+            pts = [p0, p1]
+        elif sa in hz and sb in hz:
+            if abs(p0[1] - p1[1]) < 0.5:
+                pts = [p0, p1]
+            else:
+                if mid is not None:
+                    mx = mid
+                elif sa == sb:
+                    mx = max(p0[0], p1[0]) + bend if sa == "right" else min(p0[0], p1[0]) - bend
+                else:
+                    mx = (p0[0] + p1[0]) / 2
+                pts = [p0, (mx, p0[1]), (mx, p1[1]), p1]
+        elif sa not in hz and sb not in hz:
+            if abs(p0[0] - p1[0]) < 0.5:
+                pts = [p0, p1]
+            else:
+                if mid is not None:
+                    my = mid
+                elif sa == sb:
+                    my = max(p0[1], p1[1]) + bend if sa == "bottom" else min(p0[1], p1[1]) - bend
+                else:
+                    my = (p0[1] + p1[1]) / 2
+                pts = [p0, (p0[0], my), (p1[0], my), p1]
+        elif sa in hz:
+            pts = [p0, (p1[0], p0[1]), p1]
+        else:
+            pts = [p0, (p0[0], p1[1]), p1]
+        # 矢じりの分だけ端を縮める（矢じりの先が、部品の辺から gap だけ手前に来る）
+        ext = 0.9 * hs
+
+        def shorten(end, prev):
+            dx, dy = end[0] - prev[0], end[1] - prev[1]
+            L = math.hypot(dx, dy)
+            if L < ext + 2:
+                self.warnings.append(f"矢印が短すぎて矢じりが入らない: 長さ {L:.0f}px（{ext + 2:.0f}px 以上に）"
+                                     + (f" 「{plain(label)[:12]}」" if label else ""))
+                return end
+            return (end[0] - dx / L * ext, end[1] - dy / L * ext)
+
+        full = list(pts)   # 名前の位置は縮める前の点で決める
+        if route == "curve" and not via:
+            k = max(30.0, 0.4 * math.hypot(p1[0] - p0[0], p1[1] - p0[1]))
+            e0 = (p0[0] + na[0] * ext, p0[1] + na[1] * ext) if both else p0
+            e1 = (p1[0] + nb[0] * ext, p1[1] + nb[1] * ext) if head else p1
+            c0 = (e0[0] + na[0] * k, e0[1] + na[1] * k)
+            c1 = (e1[0] + nb[0] * k, e1[1] + nb[1] * k)
+            d = (f"M{e0[0]:.1f},{e0[1]:.1f} C{c0[0]:.1f},{c0[1]:.1f} {c1[0]:.1f},{c1[1]:.1f} "
+                 f"{e1[0]:.1f},{e1[1]:.1f}")
+            full = [p0, ((p0[0] + 3 * c0[0] + 3 * c1[0] + p1[0]) / 8, (p0[1] + 3 * c0[1] + 3 * c1[1] + p1[1]) / 8), p1]
+        else:
+            if head:
+                pts[-1] = shorten(pts[-1], pts[-2])
+            if both:
+                pts[0] = shorten(pts[0], pts[1])
+            d = _round_d(pts, r)
+        for px, py in full:
+            self._track(px - width / 2, py - width / 2, px + width / 2, py + width / 2, "connect の線")
+        dash = ' stroke-dasharray="6 4"' if dashed else ""
+        mk = ""
+        if head or both:
+            m_ = self._marker2(col, hs)
+            if head:
+                mk += f' marker-end="url(#{m_})"'
+            if both:
+                mk += f' marker-start="url(#{m_})"'
+        self.parts.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{width:g}" '
+                          f'stroke-linejoin="round"{dash}{mk}/>')
+        if not label:
+            return None
+        # 名前を置く線分
+        segs = list(zip(full, full[1:]))
+        if label_seg is None:
+            label_seg = max(range(len(segs)), key=lambda i: math.hypot(segs[i][1][0] - segs[i][0][0],
+                                                                      segs[i][1][1] - segs[i][0][1]))
+        (ax, ay), (bx, by) = segs[label_seg]
+        if route == "curve" and not via:
+            lx, ly = full[1]
+            vertical = abs(p1[1] - p0[1]) > abs(p1[0] - p0[0])
+        else:
+            lx, ly = ax + (bx - ax) * label_pos, ay + (by - ay) * label_pos
+            vertical = abs(by - ay) > abs(bx - ax)
+        lines = str(label).split("\n")
+        tw = max(text_width(ln, size) for ln in lines)
+        th = len(lines) * size * 1.35
+        if chip:
+            cf, cs = self.kinds[chip_kind] if chip_kind else ((self.kinds[kind][0], col) if kind else ("#ffffff", col))
+            return self.chip(lx, ly, label, size=size, fill=cf, stroke=cs)
+        lc = label_color or text_color(col)
+        side = label_side
+        if side == "auto":
+            side = "right" if vertical else "above"
+        off = width / 2 + 7
+        if side == "right":
+            return self._block(lx + off, ly, label, size=size, color=lc, anchor="start")
+        if side == "left":
+            return self._block(lx - off, ly, label, size=size, color=lc, anchor="end")
+        if side == "above":
+            return self._block(lx, ly - off - th / 2, label, size=size, color=lc)
+        if side == "below":
+            return self._block(lx, ly + off + th / 2, label, size=size, color=lc)
+        raise ValueError(f'label_side は "auto"・"left"・"right"・"above"・"below" のどれか（受け取った値: {label_side!r}）')
+
+    @_taggable
+    def chip(self, cx, cy, label, kind=None, size=13, fill=None, stroke=None):
+        """小さな札（弁・酵素・受容体・チャネルなど、通り道にあるもの）。(cx, cy) が中心。
+        線を描いたあとに線の上へ置くと、札の下の線は隠れる。Node を返す。"""
+        cf, cs = self.kinds[kind] if kind else ("#ffffff", MUTED)
+        cf, cs = fill or cf, stroke or cs
+        lines = str(label).split("\n")
+        cw = max(text_width(ln, size) for ln in lines) + 18
+        ch = len(lines) * size * 1.35 + 8
+        self.parts.append(f'<rect x="{cx - cw / 2:.1f}" y="{cy - ch / 2:.1f}" width="{cw:.1f}" height="{ch:.1f}" '
+                          f'rx="6" fill="{cf}" stroke="{cs}" stroke-width="1.5"/>')
+        self._track(cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2, f"札「{plain(lines[0])[:12]}」")
+        self._block(cx, cy, label, size=size, color=ink_for(cf))
+        return Node(cx - cw / 2, cy - ch / 2, cw, ch)
+
+    def _items(self, items, kind, w, size, sub_size):
+        norm = [(it, kind) if isinstance(it, str) else (it[0], it[1]) for it in self._item_pairs(items, kind)]
+        if w == "same":
+            ws = [math.ceil(max(_fit_w(lb, size, sub_size) for lb, _k in norm) / 10) * 10] * len(norm)
+        elif w == "auto":
+            ws = [_fit_w(lb, size, sub_size) for lb, _k in norm]
+        elif isinstance(w, (list, tuple)):
+            if len(w) != len(norm):
+                raise ValueError("w を列で渡すなら、項目と同じ数にする")
+            ws = list(w)
+        else:
+            ws = [w] * len(norm)
+        return norm, ws
+
+    @staticmethod
+    def _item_pairs(items, kind):
+        return [(it["label"], it.get("kind", kind)) if isinstance(it, dict) else it for it in items]
+
+    @staticmethod
+    def _item_extra(items, tags, tag):
+        """項目ごとの (名札, box に渡す追加の引数)。項目を dict で書くと、その箱だけ dashed・shape などを変えられる。"""
+        out = []
+        for i, it in enumerate(items):
+            extra = {k: v for k, v in it.items() if k not in ("label", "kind", "tag")} if isinstance(it, dict) else {}
+            t = (it.get("tag") if isinstance(it, dict) else None) or (tags[i] if tags else None) or tag
+            out.append((t, extra))
+        return out
+
+    def row(self, x, y, items, w="same", h=52, gap=36, kind="data", anchor="start", connect=False, size=15,
+            sub_size=None, tag=None, sep=None, sep_size=22, tags=None, **box_kw):
+        """箱を左から右へ並べる。items は名前の列、または (名前, kind) の列。Node の列を返す。
+        その箱だけ変えたいときは dict で書く（{"label": "眼科など", "kind": "plain", "dashed": True}）。
+        w: "same"（いちばん長い名前に合わせて全部同じ幅）・"auto"（名前ごとの幅）・数・箱ごとの数の列。
+        tags: 箱ごとの名札の列（順に見せる図 save_steps や、一部だけ強調する save(focus=) のため）。矢印は行き先の箱の名札に入る。
+        anchor: x が並びの左端（"start"）・真ん中（"middle"）・右端（"end"）のどれか。
+        connect=True で隣どうしを矢印でつなぐ。connect の引数を dict で渡してもよい（connect={"width": 2}）。
+        sep: 箱の間に置く記号（"＝"・"×"・"＋" など）。1 つの字か、間ごとの列。式の成り立ちを見せる（PBR ＝ PER × ROE）。"""
+        norm, ws = self._items(items, kind, w, size, sub_size)
+        total = sum(ws) + gap * (len(ws) - 1)
+        cx = x - (total / 2 if anchor == "middle" else (total if anchor == "end" else 0))
+        nodes = []
+        ex = self._item_extra(items, tags, tag)
+        for (lb, k), bw, (t_, extra) in zip(norm, ws, ex):
+            nodes.append(self.box(cx, y, bw, h, k, lb, size=size, sub_size=sub_size, tag=t_, **{**box_kw, **extra}))
+            cx += bw + gap
+        if connect:
+            kw = connect if isinstance(connect, dict) else {}
+            for p, q, (t_, _e) in zip(nodes, nodes[1:], ex[1:]):
+                self.connect(p, q, "right", "left", tag=t_, **kw)
+        if sep:
+            seps = [sep] * (len(nodes) - 1) if isinstance(sep, str) else list(sep)
+            for (p, q), sp_, (t_, _e) in zip(zip(nodes, nodes[1:]), seps, ex[1:]):
+                if sp_:
+                    self._tagged(t_, self.text, (p.r + q.l) / 2, p.cy + sep_size * 0.36, sp_, size=sep_size, bold=True)
+        return nodes
+
+    def col(self, x, y, items, w="same", h=46, gap=26, kind="data", anchor="start", connect=False, size=15,
+            sub_size=None, tag=None, tags=None, **box_kw):
+        """箱を上から下へ並べる（原因 → 結果の連鎖など）。引数は row と同じ。x は箱の左端（"start"）か中心（"middle"）。"""
+        norm, ws = self._items(items, kind, w, size, sub_size)
+        nodes, cy = [], y
+        ex = self._item_extra(items, tags, tag)
+        for (lb, k), bw, (t_, extra) in zip(norm, ws, ex):
+            bx = x - (bw / 2 if anchor == "middle" else (bw if anchor == "end" else 0))
+            nodes.append(self.box(bx, cy, bw, h, k, lb, size=size, sub_size=sub_size, tag=t_, **{**box_kw, **extra}))
+            cy += h + gap
+        if connect:
+            kw = connect if isinstance(connect, dict) else {}
+            for p, q, (t_, _e) in zip(nodes, nodes[1:], ex[1:]):
+                self.connect(p, q, "bottom", "top", tag=t_, **kw)
+        return nodes
+
+    @_taggable
+    def frame(self, nodes, label="", pad=14, kind="plain", size=13, dashed=True):
+        """部品（Node）の列をまとめて囲む枠。大きさは中の部品から決まるので、中身を動かしても枠を直さなくてよい。
+        部品を描いたあとに呼ぶ（枠は塗りが無いので、あとに描いても中身を隠さない）。枠の Node を返す。"""
+        u = Node.union(nodes).grow(pad, top=pad + (size * 0.9 if label else 0))
+        self.group(u.x, u.y, u.w, u.h, label, kind=kind, size=size, dashed=dashed)
+        return u
+
+    def fan(self, a, bs, sa=None, sb=None, spread=False, tag=None, **kw):
+        """1 つの部品から複数の部品へ（枝分かれ）。幹を共有する折れ線でつなぐので、斜めの矢印が交わらない。
+        spread=True で、出る点を辺の上にばらす（幹を共有しない）。ほかの引数は connect と同じ。"""
+        bs = list(bs)
+        A = a if isinstance(a, Node) else Node(a[0], a[1], 0, 0)
+        auto = _auto_sides(A, Node.union([b if isinstance(b, Node) else Node(b[0], b[1], 0, 0) for b in bs]))
+        sa, sb = sa or auto[0], sb or auto[1]
+        mid = kw.pop("mid", None)
+        if mid is None and sa != sb:
+            ends = [(b if isinstance(b, Node) else Node(b[0], b[1], 0, 0)).side(sb) for b in bs]
+            k = 0 if sa in ("left", "right") else 1
+            near = min((e[k] for e in ends), key=lambda v: abs(v - A.side(sa)[k]))
+            mid = (A.side(sa)[k] + near) / 2
+        order = sorted(range(len(bs)), key=lambda i: (bs[i].cy if sa in ("left", "right") else bs[i].cx)
+                       if isinstance(bs[i], Node) else (bs[i][1] if sa in ("left", "right") else bs[i][0]))
+        label, size = kw.pop("label", ""), kw.pop("size", 13)
+        kw.setdefault("snap", 0)
+        nodes = [bs[i] if isinstance(bs[i], Node) else Node(bs[i][0], bs[i][1], 0, 0) for i in order]
+        fracs, mids = self._spread(A, sa, [n_.side(sb) for n_ in nodes], mid, -1 if sa in ("right", "bottom") else 1) \
+            if spread else ([kw.get("fa", 0.5)] * len(order), [mid] * len(order))
+        out = []
+        for i, fa, m_ in zip(order, fracs, mids):
+            out.append(self.connect(a, bs[i], sa, sb, mid=m_, tag=tag, **{**kw, "fa": fa}))
+        if label:
+            self._trunk_label(A.side(sa), sa, mid, label, size, tag)
+        return out
+
+    @staticmethod
+    def _spread(S: "Node", side: str, ends: list, mid, toward: int, step: float = 12.0):
+        """出入りの点をばらす枝のための、辺の上の位置（0〜1）と、線ごとの曲がる位置。
+        ends は相手の端の点（辺に沿った順）。まっすぐ行ける相手にはまっすぐ結び、遠くへ行く線ほど 1 つの部品の近くで曲げる（交わらない）。"""
+        k = 1 if side in ("left", "right") else 0          # 辺に沿った座標（左右の辺なら y）
+        lo, ext = (S.t, S.h) if k == 1 else (S.l, S.w)
+        n = len(ends)
+        fr = [(r_ + 1) / (n + 1) for r_ in range(n)]
+        slot = ext / (n + 1) / 2
+        for i, e in enumerate(ends):                       # 相手の中心が近ければ、そこから出す
+            if ext > 0 and abs(e[k] - (lo + ext * fr[i])) <= slot and lo + 4 <= e[k] <= lo + ext - 4:
+                fr[i] = (e[k] - lo) / ext
+        delta = [e[k] - (lo + ext * f_) for e, f_ in zip(ends, fr)]
+        mids = [mid] * n
+        if mid is not None:
+            for grp in ([i for i in range(n) if delta[i] > 0.5], [i for i in range(n) if delta[i] < -0.5]):
+                grp.sort(key=lambda i: abs(delta[i]))
+                for j, i in enumerate(grp):
+                    mids[i] = mid + toward * (j - (len(grp) - 1) / 2) * step
+        return fr, mids
+
+    def _trunk_label(self, p, side, mid, label, size, tag):
+        """枝分かれ・合流の幹の横に、名前を 1 回だけ書く。"""
+        if side in ("top", "bottom"):
+            my = mid if mid is not None else p[1] + (30 if side == "bottom" else -30)
+            self._tagged(tag, self._block, p[0] + 10, (p[1] + my) / 2, label, size=size, color="#444444", anchor="start", halo=True)
+        else:
+            mx = mid if mid is not None else p[0] + (30 if side == "right" else -30)
+            self._tagged(tag, self._block, (p[0] + mx) / 2, p[1] - size * 0.9, label, size=size, color="#444444", halo=True)
+
+    def fan_in(self, as_, b, sa=None, sb=None, spread=False, tag=None, **kw):
+        """複数の部品から 1 つの部品へ（合流）。幹を共有する折れ線でつなぐ。spread=True で、入る点を辺の上にばらす。"""
+        as_ = list(as_)
+        B = b if isinstance(b, Node) else Node(b[0], b[1], 0, 0)
+        auto = _auto_sides(Node.union([a if isinstance(a, Node) else Node(a[0], a[1], 0, 0) for a in as_]), B)
+        sa, sb = sa or auto[0], sb or auto[1]
+        mid = kw.pop("mid", None)
+        if mid is None and sa != sb:
+            starts = [(a if isinstance(a, Node) else Node(a[0], a[1], 0, 0)).side(sa) for a in as_]
+            k = 0 if sb in ("left", "right") else 1
+            near = min((e[k] for e in starts), key=lambda v: abs(v - B.side(sb)[k]))
+            mid = (B.side(sb)[k] + near) / 2
+        order = sorted(range(len(as_)), key=lambda i: (as_[i].cy if sb in ("left", "right") else as_[i].cx)
+                       if isinstance(as_[i], Node) else (as_[i][1] if sb in ("left", "right") else as_[i][0]))
+        label, size = kw.pop("label", ""), kw.pop("size", 13)
+        kw.setdefault("snap", 0)
+        nodes = [as_[i] if isinstance(as_[i], Node) else Node(as_[i][0], as_[i][1], 0, 0) for i in order]
+        fracs, mids = self._spread(B, sb, [n_.side(sa) for n_ in nodes], mid, 1 if sb in ("left", "top") else -1) \
+            if spread else ([kw.get("fb", 0.5)] * len(order), [mid] * len(order))
+        out = []
+        for i, fb, m_ in zip(order, fracs, mids):
+            out.append(self.connect(as_[i], b, sa, sb, mid=m_, tag=tag, **{**kw, "fb": fb}))
+        if label:
+            self._trunk_label(B.side(sb), sb, mid, label, size, tag)
+        return out
+
+    def cells(self, x, y, values, w=44, h=30, gap=4, kind="plain", kinds=None, rows=None, cols=None, size=13,
+              rx=4, fmt=None, tag=None, rows_side="left"):
+        """小さなマスの表（行列・テンソルの形・状態の表・データの分け方・席）。values は 2 次元の列（None のマスは描かない）。
+        kinds: マスごとの役割。2 次元の列か、(行, 列, 値) → kind の関数（学習は "enc"、検証は "dec"、見てほしいマスは "hi"）。
+        rows・cols: 行と列の名前（rows_side="right" で行の名前を右に）。fmt: 値を字にする関数。
+        Node の 2 次元の列を返す（Node.union(…) で全体の箱）。
+        数の大きさを色で見せる表は heatmap を使う。"""
+        out = []
+        for i, row_ in enumerate(values):
+            line = []
+            for j, v in enumerate(row_):
+                if v is None:
+                    line.append(None)
+                    continue
+                k = kinds(i, j, v) if callable(kinds) else (kinds[i][j] if kinds else kind)
+                lb = fmt(v) if fmt else ("" if v == "" else str(v))
+                line.append(self.box(x + j * (w + gap), y + i * (h + gap), w, h, k or kind, lb, size=size, rx=rx, tag=tag))
+            out.append(line)
+        if rows:
+            for i, r_ in enumerate(rows):
+                if r_ and rows_side == "right":
+                    nc = max(len(v_) for v_ in values)
+                    self._tagged(tag, self._block, x + nc * (w + gap) - gap + 10, y + i * (h + gap) + h / 2, r_, size=size, anchor="start")
+                elif r_:
+                    self._tagged(tag, self._block, x - 8, y + i * (h + gap) + h / 2, r_, size=size, anchor="end")
+        if cols:
+            for j, c_ in enumerate(cols):
+                if c_:
+                    self._tagged(tag, self.text, x + j * (w + gap) + w / 2, y - 8, c_, size=size)
+        return out
+
+    @_taggable
+    def ruler(self, x, y, length, lo, hi, ticks=None, labels=None, vertical=False, log=False, label="", size=12,
+              arrow=False, color=MUTED, tick_len=6, side=None, fmt=None):
+        """目盛りのある 1 本の軸（時間・量・高さ・pH・データの件数）。グラフにせず、軸の上や横に部品を置くために使う。
+        返り値 sc は目盛り：sc(値) が軸の上の座標（横の軸は x、縦の軸は y）、sc.at(値) が点 (x, y)。
+        vertical=True で縦の軸（上が lo）。log=True で対数。ticks: 目盛りの値、labels: その字（省くと値）。
+        side: 目盛りの字を置く側（横の軸は "below"・"above"、縦の軸は "left"・"right"）。arrow=True で増える向きに矢じり。"""
+        if log and (lo <= 0 or hi <= 0):
+            raise ValueError("対数の軸は lo・hi とも正の数")
+        p0, p1 = (y, y + length) if vertical else (x, x + length)
+        sc = Scale(lo, hi, p0, p1, x if vertical else y, vertical, log)
+        if ticks is None:
+            if log:
+                ticks = [10 ** e for e in range(math.ceil(math.log10(lo) - 1e-9), math.floor(math.log10(hi) + 1e-9) + 1)]
+            else:
+                ticks = [t for t in nice_ticks(lo, hi) if lo - 1e-9 <= t <= hi + 1e-9]
+        if labels is None:
+            labels = [fmt(t) if fmt else _minus(fmt_num(t)) for t in ticks]
+        side = side or ("left" if vertical else "below")
+        ex, ey = (x, y + length) if vertical else (x + length, y)
+        mk = ""
+        if arrow:
+            mk = f' marker-end="url(#{self._marker2(color, 10)})"'
+            ex, ey = (ex, ey + 14) if vertical else (ex + 14, ey)
+        self.parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{ex:.1f}" y2="{ey:.1f}" stroke="{color}" stroke-width="1.5"{mk}/>')
+        for t, lb in zip(ticks, labels):
+            px, py = sc.at(t)
+            if vertical:
+                d = -tick_len if side == "left" else tick_len
+                self.parts.append(f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{px + d:.1f}" y2="{py:.1f}" stroke="{color}" stroke-width="1.2"/>')
+                if lb:
+                    self.text(px + d + (-4 if side == "left" else 4), py + size * 0.36, lb, size=size,
+                              anchor="end" if side == "left" else "start", color=MUTED)
+            else:
+                d = tick_len if side == "below" else -tick_len
+                self.parts.append(f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{px:.1f}" y2="{py + d:.1f}" stroke="{color}" stroke-width="1.2"/>')
+                if lb:
+                    self.text(px, py + (d + size + 2 if side == "below" else d - 5), lb, size=size, color=MUTED)
+        if label:
+            if vertical:
+                self.text(x, y - 12, label, size=size + 1, color=MUTED)
+            else:
+                off = (tick_len + 2 * size + 12) if side == "below" else -(tick_len + size + 14)
+                self.text(x + length / 2, y + off, label, size=size + 1, color=MUTED)
+        self._track(min(x, ex), min(y, ey), max(x, ex), max(y, ey), "目盛りの軸")
+        return sc
+
+    @_taggable
+    def person(self, cx, cy, size=46, label="", kind="data", label_size=13):
+        """人の記号（利用者・担当者・患者・顧客）。(cx, cy) が中心、高さが size。名前は下に書く。Node を返す。"""
+        f_, s_ = self.kinds[kind]
+        s = float(size)
+        self.parts.append(f'<path d="M{cx - 0.36 * s:.1f},{cy + 0.5 * s:.1f} Q{cx - 0.36 * s:.1f},{cy - 0.02 * s:.1f} {cx:.1f},{cy - 0.02 * s:.1f} '
+                          f'Q{cx + 0.36 * s:.1f},{cy - 0.02 * s:.1f} {cx + 0.36 * s:.1f},{cy + 0.5 * s:.1f} Z" '
+                          f'fill="{f_}" stroke="{s_}" stroke-width="1.5" stroke-linejoin="round"/>')
+        self.parts.append(f'<circle cx="{cx:.1f}" cy="{cy - 0.29 * s:.1f}" r="{0.2 * s:.1f}" fill="{f_}" stroke="{s_}" stroke-width="1.5"/>')
+        self._track(cx - 0.36 * s, cy - 0.5 * s, cx + 0.36 * s, cy + 0.5 * s, f"人「{plain(label)[:12]}」" if label else "人")
+        if label:
+            lines = str(label).split("\n")
+            self._block(cx, cy + 0.5 * s + 6 + len(lines) * label_size * 1.35 / 2, label, size=label_size)
+        return Node(cx - 0.36 * s, cy - 0.5 * s, 0.72 * s, s)
+
+    def circuit(self, x, y, wires, ops, step=56, gap=36, gate_h=26, size=12, kind="enc", label_w=30, tag=None,
+                length=None):
+        """量子回路。wires は量子ビットの名前の列、ops はゲートの列（左から順に、空いている最初の列へ詰める）。
+        ops の書き方：("RY", 0, "z_{0}")（1 量子ビットのゲート。3 つ目は添える字）・("H", 1)・("CNOT", 制御, 標的)・
+        ("CZ", a, b)・("ZZ", (0, 1), "w")（2 量子ビットにまたがるゲート。両方の線に箱を置いて縦線で結ぶ）・
+        ("M", 0)（測定）・("|",)（区切りの破線。ここまでの列をそろえる）。最後に {"kind": "hi"} を足すと、その箱の役割を変える。
+        y はいちばん上の線の高さ。length: 全体の幅（並べた回路の線の長さをそろえる）。step: 列の間隔（箱の幅より狭くはならない）。
+        返り値：{"node": 全体の箱, "wires": 線ごとの Node, "gates": 描いた箱・印の Node の列（ops の順）}。"""
+        with self.tag(*([tag] if isinstance(tag, str) else tag)) if tag else _null():
+            return self._circuit(x, y, wires, ops, step, gap, gate_h, size, kind, label_w, length)
+
+    def _circuit(self, x, y, wires, ops, step, gap, gate_h, size, kind, label_w, length=None):
+        n = len(wires)
+        norm = []
+        for op in ops:
+            op = tuple(op)
+            opt = op[-1] if isinstance(op[-1], dict) else {}
+            if opt:
+                op = op[:-1]
+            name = op[0]
+            if name == "|":
+                norm.append((name, (), "", opt))
+                continue
+            if name in ("CNOT", "CX", "CZ"):
+                qs, par = (op[1], op[2]), ""
+            else:
+                qs = tuple(op[1]) if isinstance(op[1], (tuple, list)) else (op[1],)
+                par = op[2] if len(op) > 2 else ""
+            norm.append((name, qs, par, opt))
+        # ゲートの箱の幅から、列の間隔を決める
+        def gw(name, par):
+            lb = f"{name} {par}" if par else name
+            return max(gate_h, text_width(lb, size) + 18)
+        widest = max([gw(nm, par) for nm, qs, par, _o in norm if nm not in ("|", "CNOT", "CX", "CZ")] or [gate_h])
+        step = max(step, widest + 12)
+        col = [0] * n
+        placed = []
+        for name, qs, par, opt in norm:
+            if name == "|":
+                c = max(col)
+                col = [c] * n
+                placed.append((name, qs, par, opt, c))
+                continue
+            lo, hi = min(qs), max(qs)
+            c = max(col[lo:hi + 1])
+            for q in range(lo, hi + 1):
+                col[q] = c + 1
+            placed.append((name, qs, par, opt, c))
+        ncol = max(max(col), 1)
+        x0 = x + label_w
+        x1 = max(x0 + step * ncol + 10, x + (length or 0))
+        wy = [y + i * gap for i in range(n)]
+        for i, nm in enumerate(wires):
+            if nm:
+                self.text(x0 - 6, wy[i] + size * 0.36, nm, size=size, anchor="end")
+            self.parts.append(f'<line x1="{x0:.1f}" y1="{wy[i]:.1f}" x2="{x1:.1f}" y2="{wy[i]:.1f}" stroke="{MUTED}" stroke-width="1.2"/>')
+        gates = []
+        for name, qs, par, opt, c in placed:
+            gx = x0 + 5 + step * (c + 0.5)
+            if name == "|":
+                bx = x0 + 5 + step * c
+                self.parts.append(f'<line x1="{bx:.1f}" y1="{wy[0] - gate_h / 2 - 2:.1f}" x2="{bx:.1f}" y2="{wy[-1] + gate_h / 2 + 2:.1f}" '
+                                  f'stroke="#888888" stroke-width="1" stroke-dasharray="4 3"/>')
+                gates.append(Node(bx, wy[0], 0, wy[-1] - wy[0]))
+                continue
+            k = opt.get("kind", kind)
+            if len(qs) > 1:
+                ya, yb = wy[min(qs)], wy[max(qs)]
+                self.parts.append(f'<line x1="{gx:.1f}" y1="{ya:.1f}" x2="{gx:.1f}" y2="{yb:.1f}" stroke="{INK}" stroke-width="1.5"/>')
+            if name in ("CNOT", "CX"):
+                c_, t_ = qs
+                self.parts.append(f'<circle cx="{gx:.1f}" cy="{wy[c_]:.1f}" r="4" fill="{INK}"/>')
+                r = 8
+                self.parts.append(f'<circle cx="{gx:.1f}" cy="{wy[t_]:.1f}" r="{r}" fill="#ffffff" stroke="{INK}" stroke-width="1.5"/>')
+                self.parts.append(f'<path d="M{gx - r:.1f},{wy[t_]:.1f} L{gx + r:.1f},{wy[t_]:.1f} M{gx:.1f},{wy[t_] - r:.1f} L{gx:.1f},{wy[t_] + r:.1f}" '
+                                  f'stroke="{INK}" stroke-width="1.5" fill="none"/>')
+                gates.append(Node(gx - r, min(wy[c_], wy[t_]) - r, 2 * r, abs(wy[c_] - wy[t_]) + 2 * r))
+            elif name == "CZ":
+                for q in qs:
+                    self.parts.append(f'<circle cx="{gx:.1f}" cy="{wy[q]:.1f}" r="4" fill="{INK}"/>')
+                gates.append(Node(gx - 4, wy[min(qs)] - 4, 8, wy[max(qs)] - wy[min(qs)] + 8))
+            else:
+                lb = f"{name} {par}" if par else name
+                w_ = gw(name, par)
+                nodes = [self.box(gx - w_ / 2, wy[q] - gate_h / 2, w_, gate_h, k, "" if name == "M" else lb, size=size, rx=4)
+                         for q in qs]
+                if name == "M":   # 測定：針のある目盛りの印
+                    for q in qs:
+                        m = gate_h * 0.3
+                        self.parts.append(f'<path d="M{gx - m:.1f},{wy[q] + m * 0.55:.1f} A{m:.1f},{m:.1f} 0 0 1 {gx + m:.1f},{wy[q] + m * 0.55:.1f} '
+                                          f'M{gx:.1f},{wy[q] + m * 0.55:.1f} L{gx + m * 0.75:.1f},{wy[q] - m * 0.8:.1f}" '
+                                          f'stroke="{INK}" stroke-width="1.3" fill="none" stroke-linecap="round"/>')
+                gates.append(nodes[0] if len(nodes) == 1 else Node.union(nodes))
+        self._track(x, wy[0] - gate_h / 2, x1, wy[-1] + gate_h / 2, "回路")
+        return {"node": Node(x, wy[0] - gate_h / 2, x1 - x, wy[-1] - wy[0] + gate_h),
+                "wires": [Node(x0, yy, x1 - x0, 0) for yy in wy], "gates": gates}
+
+    # ---------- 自由な形（2026-12-02） ----------
+    def _paint(self, kind, color, fill, stroke, tint_amount=0.62):
+        if kind:
+            f_, s_ = self.kinds[kind]
+        elif color:
+            f_, s_ = tint(color, tint_amount), color
+        else:
+            f_, s_ = "#ffffff", "#888888"
+        return (fill or f_), (stroke or s_)
+
+    @_taggable
+    def poly(self, points, kind=None, color=None, fill=None, stroke=None, label="", size=15, bold=False,
+             smooth=False, closed=True, width=1.5, dashed=False, opacity=None, label_at=None, tint_amount=0.62):
+        """点の列で囲んだ区域（多角形）。smooth=True で点をなめらかにつなぐ（臓器などの丸い形）。
+        色は kind（役割）か、color（線の色。塗りは白へ tint_amount 混ぜた淡い色）で決める。
+        label は重心に置く（label_at=(x, y) で場所を変えられる）。外接の箱と重心を持つ Node を返す。"""
+        pts = [(float(px), float(py)) for px, py in points]
+        if len(pts) < (3 if closed else 2):
+            raise ValueError("poly の点が足りない")
+        f_, s_ = self._paint(kind, color, fill, stroke, tint_amount)
+        if not closed:
+            f_ = fill or "none"
+        d = _smooth_d(pts, closed) if smooth else ("M" + " L".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+                                                   + (" Z" if closed else ""))
+        dash = ' stroke-dasharray="6 4"' if dashed else ""
+        op = f' opacity="{opacity:g}"' if opacity is not None else ""
+        self.parts.append(f'<path d="{d}" fill="{f_}" stroke="{s_}" stroke-width="{width:g}" '
+                          f'stroke-linejoin="round"{dash}{op}/>')
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        self._track(min(xs), min(ys), max(xs), max(ys), f"区域「{plain(label)[:12]}」" if label else "区域")
+        c = tuple(label_at) if label_at else (_centroid(pts) if closed else (sum(xs) / len(xs), sum(ys) / len(ys)))
+        if label:
+            self._block(c[0], c[1], label, size=size, bold=bold, color=ink_for(f_) if f_ != "none" else INK)
+        return Node(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), c=c)
+
+    @_taggable
+    def curve(self, points, color=None, kind=None, width=2, dashed=False, head=False, smooth=True, cap="round"):
+        """点の列を通る線（横隔膜・皮膚の線・骨の太い線など）。smooth=False で折れ線。
+        head=True で終わりに矢じり。太い線（width 10 以上）で骨や壁を 1 本で描ける。"""
+        pts = [(float(px), float(py)) for px, py in points]
+        if len(pts) < 2:
+            raise ValueError("curve の点が足りない")
+        col = color or (self.kinds[kind][1] if kind else MUTED)
+        mk = ""
+        if head:
+            hs = round(max(10.0, 2.5 * width + 5) * 2) / 2
+            (ax, ay), (bx, by) = pts[-2], pts[-1]
+            L = math.hypot(bx - ax, by - ay) or 1.0
+            pts[-1] = (bx - (bx - ax) / L * 0.9 * hs, by - (by - ay) / L * 0.9 * hs)
+            mk = f' marker-end="url(#{self._marker2(col, hs)})"'
+        d = _smooth_d(pts, False) if smooth and len(pts) > 2 else "M" + " L".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+        dash = ' stroke-dasharray="6 4"' if dashed else ""
+        self.parts.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{width:g}" '
+                          f'stroke-linecap="{cap}" stroke-linejoin="round"{dash}{mk}/>')
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        self._track(min(xs) - width / 2, min(ys) - width / 2, max(xs) + width / 2, max(ys) + width / 2, "曲線")
+        return Node(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+    @_taggable
+    def tube(self, points, kind="artery", width=18, color=None, fill=None, stroke=None, smooth=True, edge=1.5,
+             label="", size=13, label_pos=0.5, caps="round"):
+        """点の列を中心線にした太さ width の管（血管・気管・消化管・神経の束）。塗りと枠のある 1 つの形として描くので、
+        中に名前を書ける（label は中心線の label_pos の所に横書き）。caps="flat" で端を平らにする。Node を返す。"""
+        pts = [(float(px), float(py)) for px, py in points]
+        if len(pts) < 2:
+            raise ValueError("tube の点が足りない")
+        f_, s_ = self._paint(kind, color, fill, stroke)
+        cl = _sample(pts, smooth and len(pts) > 2)
+        hw = width / 2
+        left, right = [], []
+        for i, (px, py) in enumerate(cl):
+            ax, ay = cl[max(i - 1, 0)]
+            bx, by = cl[min(i + 1, len(cl) - 1)]
+            L = math.hypot(bx - ax, by - ay) or 1.0
+            nx, ny = -(by - ay) / L, (bx - ax) / L
+            left.append((px + nx * hw, py + ny * hw))
+            right.append((px - nx * hw, py - ny * hw))
+
+        def cap(center, start, n=8):
+            a0 = math.atan2(start[1] - center[1], start[0] - center[0])
+            return [(center[0] + hw * math.cos(a0 - math.pi * k / n), center[1] + hw * math.sin(a0 - math.pi * k / n))
+                    for k in range(1, n)]
+
+        outline = list(left)
+        if caps == "round":
+            outline += cap(cl[-1], left[-1])
+        outline += right[::-1]
+        if caps == "round":
+            outline += cap(cl[0], right[0])
+        d = "M" + " L".join(f"{px:.1f},{py:.1f}" for px, py in outline) + " Z"
+        self.parts.append(f'<path d="{d}" fill="{f_}" stroke="{s_}" stroke-width="{edge:g}" stroke-linejoin="round"/>')
+        xs, ys = [p[0] for p in outline], [p[1] for p in outline]
+        self._track(min(xs), min(ys), max(xs), max(ys), f"管「{plain(label)[:12]}」" if label else "管")
+        k = min(len(cl) - 1, max(0, round(label_pos * (len(cl) - 1))))
+        if label:
+            self._block(cl[k][0], cl[k][1], label, size=size, color=ink_for(f_))
+        return Node(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), c=cl[k])
+
+    @_taggable
+    def ellipse(self, cx, cy, rx, ry, kind="organ", color=None, fill=None, stroke=None, label="", size=14,
+                bold=False, dashed=False, width=1.5, opacity=None):
+        """楕円（細胞・核・臓器・小胞など）。label は中心に置く。Node を返す。"""
+        f_, s_ = self._paint(kind, color, fill, stroke)
+        dash = ' stroke-dasharray="5 4"' if dashed else ""
+        op = f' opacity="{opacity:g}"' if opacity is not None else ""
+        self.parts.append(f'<ellipse cx="{cx:.1f}" cy="{cy:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="{f_}" '
+                          f'stroke="{s_}" stroke-width="{width:g}"{dash}{op}/>')
+        self._track(cx - rx, cy - ry, cx + rx, cy + ry, f"楕円「{plain(label)[:12]}」" if label else "楕円")
+        if label:
+            self._block(cx, cy, label, size=size, bold=bold, color=ink_for(f_) if f_ != "none" else INK)
+        return Node(cx - rx, cy - ry, 2 * rx, 2 * ry)
+
+    @_taggable
+    def heart(self, cx, cy, size, kind="muscle", color=None, fill=None, stroke=None, label="", label_size=14,
+              width=2):
+        """心臓の記号の形（幅がおよそ size）。大きい心臓（心膜）の中に小さい心臓を重ねると、心膜腔の広さを見せられる。
+        実物の形ではないので、図に「模式図」と書く。Node を返す。"""
+        f_, s_ = self._paint(kind, color, fill, stroke)
+        s = float(size)
+        P = lambda ux, uy: f"{cx + ux * s:.1f},{cy + uy * s:.1f}"  # noqa: E731
+        d = (f"M{P(0, -0.26)} C{P(-0.10, -0.50)} {P(-0.52, -0.52)} {P(-0.52, -0.16)} "
+             f"C{P(-0.52, 0.12)} {P(-0.22, 0.30)} {P(0, 0.50)} "
+             f"C{P(0.22, 0.30)} {P(0.52, 0.12)} {P(0.52, -0.16)} "
+             f"C{P(0.52, -0.52)} {P(0.10, -0.50)} {P(0, -0.26)} Z")
+        self.parts.append(f'<path d="{d}" fill="{f_}" stroke="{s_}" stroke-width="{width:g}" stroke-linejoin="round"/>')
+        self._track(cx - 0.52 * s, cy - 0.46 * s, cx + 0.52 * s, cy + 0.5 * s, f"心臓「{plain(label)[:12]}」" if label else "心臓")
+        if label:
+            self._block(cx, cy - 0.06 * s, label, size=label_size, color=ink_for(f_) if f_ != "none" else INK)
+        return Node(cx - 0.52 * s, cy - 0.44 * s, 1.04 * s, 0.94 * s, c=(cx, cy - 0.06 * s))
+
+    def spine(self, x, y, n, w=46, h=30, gap=8, dx=0.0, bow=0.0, labels=None, kind="bone", label_side="right",
+              size=12, rx=7, tag=None):
+        """椎骨を上から n 個並べる（横から見た脊柱）。x・y は 1 個目の左上。Node の列を返すので、
+        高さの線を nodes[3].b（T4 の下の縁）のように取れる。
+        dx: 1 個ごとの横のずれ（傾き）。bow: 真ん中をどれだけ横へふくらませるか（px。胸椎の後弯）。
+        labels: 椎骨ごとの名前（None の所は書かない）。label_side: "right"・"left"・"in"。"""
+        nodes = []
+        for i in range(n):
+            t = i / (n - 1) if n > 1 else 0.0
+            vx = x + dx * i + bow * math.sin(math.pi * t)
+            vy = y + i * (h + gap)
+            lb = labels[i] if labels and i < len(labels) and labels[i] else ""
+            nd = self.box(vx, vy, w, h, kind, lb if label_side == "in" else "", size=size, rx=rx, tag=tag)
+            if lb and label_side != "in":
+                if label_side == "right":
+                    self._tagged(tag, self._block, vx + w + 7, vy + h / 2, lb, size=size, anchor="start")
+                else:
+                    self._tagged(tag, self._block, vx - 7, vy + h / 2, lb, size=size, anchor="end")
+            nodes.append(nd)
+        return nodes
+
+    @_taggable
+    def leader(self, x, y, tx, ty, label, size=13, anchor=None, dot=True, color=MUTED, bold=False, ink=INK):
+        """引き出し線。(x, y) の部分から (tx, ty) へ細い線を引き、その先に名前を書く。
+        anchor を省くと、線が右へ出るなら名前は線の右、左へ出るなら左に置く。"""
+        self.parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{tx:.1f}" y2="{ty:.1f}" stroke="{color}" stroke-width="1"/>')
+        if dot:
+            self.parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="2.6" fill="{color}"/>')
+        if anchor is None:
+            anchor = "start" if tx >= x else "end"
+        ox = 5 if anchor == "start" else (-5 if anchor == "end" else 0)
+        oy = 0 if anchor != "middle" else (size * 0.9 if ty >= y else -size * 0.9)
+        return self._block(tx + ox, ty + oy, label, size=size, anchor=anchor, bold=bold, color=ink)
+
+    @_taggable
+    def membrane(self, x, y, w, head_r=5.5, tail=13, kind="fat", skip=()):
+        """脂質二重層（細胞膜）。頭の丸と 2 本の尾を上下 2 段に並べる。skip=[(x0, x1), ...] の範囲は空ける
+        （チャネル・受容体の箱を置く所）。膜の帯の Node を返す（.t が細胞の外側、.b が内側、のように使う）。"""
+        f_, s_ = self.kinds[kind]
+        step = 2 * head_r + 2
+        n = int(w // step)
+        x0 = x + (w - n * step) / 2 + step / 2
+        H = 2 * (2 * head_r + tail) + 2
+        out = []
+        for i in range(n):
+            cx = x0 + i * step
+            if any(a - head_r < cx < b + head_r for a, b in skip):
+                continue
+            for cy, sgn in ((y + head_r, 1), (y + H - head_r, -1)):
+                for off in (-head_r * 0.42, head_r * 0.42):
+                    out.append(f'<line x1="{cx + off:.1f}" y1="{cy + sgn * head_r:.1f}" x2="{cx + off:.1f}" '
+                               f'y2="{cy + sgn * (head_r + tail):.1f}" stroke="{s_}" stroke-width="1" stroke-opacity="0.55"/>')
+                out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{head_r:g}" fill="{f_}" stroke="{s_}" stroke-width="1"/>')
+        self.parts.append(f'<g data-part="membrane">{"".join(out)}</g>')
+        self._track(x, y, x + w, y + H, "膜")
+        return Node(x, y, w, H)
 
     # ---------- グラフ ----------
     def _axes(self, x, y, w, h, xlim, ylim, xticks, yticks, xlabel, ylabel, xfmt, yfmt, size=12):
@@ -1521,7 +2646,47 @@ class Fig:
         return sx, sy
 
     # ---------- 出力 ----------
-    def svg(self, title: str | None = None, desc: str | None = None) -> str:
+    def _focus_parts(self, focus, dim: str, dim_opacity: float) -> list[str]:
+        """名札が focus に入っていない部品の <g> を薄くした parts を返す（名札の無い部品はそのまま）。"""
+        want = {focus} if isinstance(focus, str) else set(focus)
+        unknown = want - self._tags
+        if unknown:
+            self.warnings.append(f"focus の名札が図に無い: {'・'.join(sorted(unknown))}（ある名札: {'・'.join(sorted(self._tags)) or 'なし'}）")
+        if dim not in ("fade", "gray", "hide"):
+            raise ValueError('dim は "fade"（色のまま薄く）・"gray"（灰にして薄く）・"hide"（見えなくする。場所は空けたまま）')
+        if dim == "hide":
+            dim_opacity = 0
+        out, stack, depth, defs = [], [], 0, {}
+
+        def gray_marker(m):
+            col = _gray("#" + m.group(2))
+            mid, d = _marker_def(col) if m.group(1) == "a" else _marker2_def(col, int(m.group(3)) / 10)
+            defs[mid] = d
+            return f"url(#{mid})"
+
+        for p in self.parts:
+            m = _TAG_OPEN.match(p)
+            if m:
+                tags = set(m.group(1).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                           .replace("&quot;", '"').split("|"))
+                d = depth == 0 and not (tags & want)
+                stack.append(d)
+                depth += d
+                out.append(f'<g data-tag="{m.group(1)}" data-dim="1" opacity="{dim_opacity:g}">' if d else p)
+            elif p == _TAG_CLOSE and stack:
+                depth -= stack.pop()
+                out.append(p)
+            elif depth and dim == "gray":
+                p = re.sub(r'url\(#(a|h)([0-9A-Fa-f]{6})(?:_(\d+))?\)', gray_marker, p)
+                out.append(re.sub(r'(fill|stroke)="(#[0-9A-Fa-f]{6})"', lambda g: f'{g.group(1)}="{_gray(g.group(2))}"', p))
+            else:
+                out.append(p)
+        return [*(d for mid, d in defs.items() if mid not in self._markers), *out]
+
+    def svg(self, title: str | None = None, desc: str | None = None, focus=None, dim: str = "fade",
+            dim_opacity: float = 0.25) -> str:
+        """focus="肺循環"（または名札の列）で、ほかの名札の部品を薄くした SVG にする。名札の無い部品はそのまま。
+        dim="fade" は色のまま薄く、"gray" は灰にして薄く、"hide" は見えなくする（場所は空けたまま）。"""
         extra = ""
         if self.place_mm:
             extra = f' data-place-mm="{self.place_mm:g}" data-target="{self.target}"'
@@ -1535,7 +2700,8 @@ class Fig:
             meta.append(f"<title>{esc(t)}</title>")
         if desc:
             meta.append(f"<desc>{esc(desc)}</desc>")
-        return "\n".join([head, *meta, '<rect width="100%" height="100%" fill="#ffffff"/>', *self.parts, "</svg>"]) + "\n"
+        parts = self._focus_parts(focus, dim, dim_opacity) if focus is not None else self.parts
+        return "\n".join([head, *meta, '<rect width="100%" height="100%" fill="#ffffff"/>', *parts, "</svg>"]) + "\n"
 
     def _check_text_overlap(self) -> None:
         b = self._text_boxes
@@ -1564,12 +2730,16 @@ class Fig:
         except Exception as e:  # noqa: BLE001  検査の失敗で保存を止めない
             self.warnings.append(f"SVG の検査ができなかった: {e}")
 
-    def save(self, path: str | Path, quiet: bool = False, title: str | None = None, desc: str | None = None) -> Path:
+    def save(self, path: str | Path, quiet: bool = False, title: str | None = None, desc: str | None = None,
+             focus=None, dim: str = "fade", check: bool = True) -> Path:
         """保存して警告を表示する。title は <title>（無ければ Fig の title）、
-        desc は <desc>（図の下に置く「何をどう可視化しているか」の 1 文を入れる）。"""
-        out = self.svg(title, desc)
-        self._check_text_overlap()
-        self._check_line_overlap(out)
+        desc は <desc>（図の下に置く「何をどう可視化しているか」の 1 文を入れる）。
+        focus="名札" で、その名札の部品だけ残してほかを薄くした版を保存する（検査は薄くする前の図にかける）。"""
+        base = self.svg(title, desc)
+        if check:
+            self._check_text_overlap()
+            self._check_line_overlap(base)
+        out = self.svg(title, desc, focus=focus, dim=dim) if focus is not None else base
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(out, encoding="utf-8")
@@ -1581,3 +2751,39 @@ class Fig:
             for wmsg in dict.fromkeys(self.warnings):
                 print("  ⚠", wmsg)
         return p
+
+    def save_variants(self, path: str | Path, variants: dict, quiet: bool = False, title: str | None = None,
+                      desc: str | None = None, dim: str = "fade") -> list[Path]:
+        """1 本のスクリプトから、全体の図と「ここだけ見る」版をまとめて保存する。
+        variants = {"systemic": "体循環", "pulmonary": ["肺循環"]} → path（全体）と、
+        <名前>_systemic.svg・<名前>_pulmonary.svg（その名札だけ残してほかを薄くした版）。
+        PDF のように切り替えボタンが使えない所で、道すじごとの図を並べるために使う。"""
+        p = Path(path)
+        out = [self.save(p, quiet=quiet, title=title, desc=desc)]
+        for suffix, focus in variants.items():
+            q = p.with_name(f"{p.stem}_{suffix}{p.suffix}")
+            n0 = len(self.warnings)
+            q.write_text(self.svg(title, desc, focus=focus, dim=dim), encoding="utf-8")
+            if not quiet:
+                print(f"saved {q}（{focus} だけ残してほかを薄くした版）")
+                for wmsg in dict.fromkeys(self.warnings[n0:]):
+                    print("  ⚠", wmsg)
+            out.append(q)
+        return out
+
+    def save_steps(self, path: str | Path, steps: list, hide: bool = False, quiet: bool = False,
+                   title: str | None = None, desc: str | None = None) -> list[Path]:
+        """発表や解説で、図を順に見せるための版。steps = ["入力", "モデル", "評価"]（名札の列。1 段に名札が複数なら列で）→
+        <名前>_step1.svg（入力まで）・_step2.svg（モデルまで）…と、全体の図 path。
+        まだ出ていない段は薄くする（hide=True なら見えなくする）。段の数だけ図を描き直さなくてよい。"""
+        p = Path(path)
+        out = [self.save(p, quiet=quiet, title=title, desc=desc)]
+        shown: list[str] = []
+        for i, st in enumerate(steps[:-1], 1):
+            shown += [st] if isinstance(st, str) else list(st)
+            q = p.with_name(f"{p.stem}_step{i}{p.suffix}")
+            q.write_text(self.svg(title, desc, focus=list(shown), dim="hide" if hide else "fade"), encoding="utf-8")
+            if not quiet:
+                print(f"saved {q}（{i} 段目まで）")
+            out.append(q)
+        return out

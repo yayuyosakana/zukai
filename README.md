@@ -47,6 +47,18 @@ Select any figure to open its SVG. All plotted data are synthetic.
       The squares show estimated differences. Read the intervals against the dashed line at zero.
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <strong>Branch and merge</strong><br>
+      <a href="examples/branch-merge.svg"><img src="examples/branch-merge.svg" width="450" alt="One input branches to two models inside a dashed frame, and both outputs merge into a diamond that asks whether they agree"></a><br>
+      One input feeds both models, and their outputs meet at the check. The arrows and the frame follow the boxes.
+    </td>
+    <td width="50%">
+      <strong>Grid of cells</strong><br>
+      <a href="examples/folds.svg"><img src="examples/folds.svg" width="450" alt="Four rows of eight numbered samples, with a different pair marked for validation in each row"></a><br>
+      Each row is one fold. Orange cells are held out for validation and blue cells are used for training.
+    </td>
+  </tr>
 </table>
 
 ### Worked example: trace requests through a cache

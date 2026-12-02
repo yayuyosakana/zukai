@@ -164,6 +164,33 @@ def effect_intervals():
     fig.save(HERE / "forest.svg", desc="Three illustrative effect estimates and 95% confidence intervals compared against zero.")
 
 
+def branch_merge():
+    # Boxes return their positions, so branches, merges, and the frame follow the boxes.
+    fig = gallery_figure("Two models, one decision")
+    source = fig.box(24, 118, 96, 52, "data", "Input", size=14)
+    models = fig.col(166, 84, [("Model A", "enc"), ("Model B", "enc")], w=110, h=46, gap=28, size=14)
+    fig.fan(source, models)
+    decision = fig.box(322, 106, 108, 76, "hi", "Agree?", shape="diamond", size=14)
+    fig.fan_in(models, decision)
+    fig.frame(models, "Ensemble", kind="enc", size=12)
+    fig.caption("Illustrative diagram", size=12)
+    fig.save(HERE / "branch-merge.svg",
+             desc="One input branches to two models, and their outputs merge into one agreement check.")
+
+
+def folds():
+    # One function assigns each cell its role: validation on the diagonal blocks, training elsewhere.
+    fig = gallery_figure("Cross-validation folds")
+    samples = list(range(1, 9))
+    fig.cells(40, 78, [samples] * 4, w=36, h=26, gap=4, size=12,
+              kinds=lambda fold, column, _value: "dec" if column // 2 == fold else "enc",
+              rows=[f"Fold {number}" for number in range(1, 5)], rows_side="right")
+    fig.legend(40, 228, [("enc", "Train"), ("dec", "Validate")], horizontal=True, swatch="box", size=12)
+    fig.caption("Eight illustrative samples", size=12)
+    fig.save(HERE / "folds.svg",
+             desc="Four cross-validation folds over eight samples. Each row holds out a different pair for validation.")
+
+
 def request_routing():
     # Synthetic request counts and mean stage durations among successful requests.
     cache_hits, upstream_served, timeouts = 720, 240, 40
@@ -211,4 +238,6 @@ if __name__ == "__main__":
     score_matrix()
     agreement()
     effect_intervals()
+    branch_merge()
+    folds()
     request_routing()

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 272" width="450" height="272" data-place-mm="95.25" data-target="md" font-family="'Hiragino Sans','Noto Sans CJK JP','Noto Sans JP','Yu Gothic',sans-serif" fill="#222222">
+<title>Two models, one decision</title>
+<desc>One input branches to two models, and their outputs merge into one agreement check.</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<defs><marker id="h555555_100" viewBox="0 0 10 10" refX="1" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555555"/></marker></defs>
+<text x="225.0" y="34.0" font-size="19" text-anchor="middle" font-weight="bold">Two models, one decision</text>
+<rect x="24.0" y="118.0" width="96.0" height="52.0" rx="8" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="72.0" y="148.9" font-size="14" text-anchor="middle">Input</text>
+<rect x="166.0" y="84.0" width="110.0" height="46.0" rx="8" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="221.0" y="111.9" font-size="14" text-anchor="middle">Model A</text>
+<rect x="166.0" y="158.0" width="110.0" height="46.0" rx="8" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="221.0" y="185.9" font-size="14" text-anchor="middle">Model B</text>
+<path d="M120.0,144.0 L133.0,144.0 Q143.0,144.0 143.0,134.0 L143.0,112.5 Q143.0,107.0 148.5,107.0 L154.0,107.0" fill="none" stroke="#555555" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#h555555_100)"/>
+<path d="M120.0,144.0 L133.0,144.0 Q143.0,144.0 143.0,154.0 L143.0,175.5 Q143.0,181.0 148.5,181.0 L154.0,181.0" fill="none" stroke="#555555" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#h555555_100)"/>
+<path d="M376.0,106.0 L430.0,144.0 L376.0,182.0 L322.0,144.0 Z" fill="#F8F2A0" stroke="#000000" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="376.0" y="148.9" font-size="14" text-anchor="middle">Agree?</text>
+<path d="M276.0,107.0 L289.0,107.0 Q299.0,107.0 299.0,117.0 L299.0,138.5 Q299.0,144.0 304.5,144.0 L310.0,144.0" fill="none" stroke="#555555" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#h555555_100)"/>
+<path d="M276.0,181.0 L289.0,181.0 Q299.0,181.0 299.0,171.0 L299.0,149.5 Q299.0,144.0 304.5,144.0 L310.0,144.0" fill="none" stroke="#555555" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#h555555_100)"/>
+<rect x="152.0" y="59.2" width="138.0" height="158.8" rx="12" fill="none" stroke="#0072B2" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="166.0" y="63.4" font-size="12" text-anchor="start" font-weight="bold" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Ensemble</text>
+<text x="225.0" y="256.0" font-size="12" text-anchor="middle" fill="#555555">Illustrative diagram</text>
+</svg>

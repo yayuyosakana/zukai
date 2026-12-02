@@ -17,11 +17,13 @@ usage: python3 check_svg.py figures/*.svg
 - 文字の色と、文字の下のいちばん近い塗り（無ければ白）の対比が 4.5 未満（WCAG の式。2026-11-15）
 - 同じグラフの系列で、相対輝度の差が 0.025 未満、かつ点の形も線の種類も同じ組（白黒で見分けられない。2026-11-15）
 - 字の大きさが 4 種類を超える（2026-11-15）
-- IC50・log2・CO2・P=0.03 などの書き方（IC₅₀・log₂・CO₂・P = 0.03 と書く。2026-11-15）
+- IC50・log2・CO2・P=0.03 などの書き方（IC₅₀・log₂・CO₂・P = 0.03 と書く。2026-11-15）。
+  svglib の下付き（CO_{2} → <tspan data-s="sub">）は下付きとして数える（2026-12-02）
 - 色の表（svglib の heatmap、data-chart="heatmap"）に、セルの数値も色の帯（data-colorbar）も無い
 - 線（line・polyline・path と、rect の枠線）が文字（text）に重なっていないか。文字の箱はフォントの
   大きさと文字数から見積もる。薄い灰色の線（目盛りの補助線）、文字より前・線より後に塗った不透明な
-  rect・circle で隠れている線、白い縁取りのある文字、×・● などの記号だけの文字は数えない。
+  rect・circle・多角形（polygon と 1 つながりの path）で隠れている線、白い縁取りのある文字、
+  ×・● などの記号だけの文字は数えない。
   文字の箱に、文字の大きさの 15% 以上（約 2px）入り込んだものだけを出す。
 """
 
@@ -64,7 +66,22 @@ _ID = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 _SKIP = {"defs", "marker", "clipPath", "mask", "symbol", "pattern", "title", "desc", "metadata", "style",
          "linearGradient", "radialGradient", "filter"}
 _INHERIT = ("font-size", "text-anchor", "font-weight", "stroke", "stroke-width", "fill", "stroke-opacity",
-            "fill-opacity", "display", "visibility", "paint-order")
+            "fill-opacity", "display", "visibility", "paint-order", "data-dim")
+_SUB_DIGITS = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+_SUP_DIGITS = str.maketrans("0123456789+-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻")
+
+
+def _note_text(el) -> str:
+    """書き方の検査用の文字。下付き・上付きの tspan（svglib の data-s、または baseline-shift）の数字を
+    ₂ や ² に置き換えて返す（CO<tspan data-s="sub">2</tspan> を「CO2」と数えないため。2026-12-02）。"""
+    out = [el.text or ""]
+    for ch in el:
+        a = _attrs(ch)
+        kind = a.get("data-s") or {"sub": "sub", "super": "sup"}.get(a.get("baseline-shift", ""), "")
+        t = _note_text(ch)
+        out.append(t.translate(_SUB_DIGITS) if kind == "sub" else (t.translate(_SUP_DIGITS) if kind == "sup" else t))
+        out.append(ch.tail or "")
+    return "".join(out)
 
 
 def _width(s: str, size: float, bold: bool) -> float:
@@ -284,6 +301,7 @@ def _collect(root):
                 l = 0.5 * size if s[0] in OPEN_HALF else 0.0
                 r = 0.5 * size if s[-1] in CLOSE_HALF else 0.0
                 info = dict(fill=inh.get("fill", "#000000"), alpha=op * _num(inh.get("fill-opacity"), 1.0),
+                            dim=bool(inh.get("data-dim")), note=_note_text(el).strip(),
                             halo=halo, halo_color=inh.get("stroke") if halo else None,
                             marks=set(s) <= MARKS | {" "}, center=(x0 + w / 2, y - 0.35 * size))
                 texts.append((idx, s, size, x, y, (x0 + l, y - ASC * size, x0 + w - r, y + DESC * size), ctm, info))
@@ -295,6 +313,10 @@ def _collect(root):
             v = [float(t) for t in re.findall(_NUM, a.get("points", ""))]
             pts = list(zip(v[0::2], v[1::2]))
             segs = [(p[0], p[1], q[0], q[1]) for p, q in zip(pts, pts[1:])]
+        elif tag == "polygon":
+            v = [float(t) for t in re.findall(_NUM, a.get("points", ""))]
+            pts = list(zip(v[0::2], v[1::2]))
+            segs = [(p[0], p[1], q[0], q[1]) for p, q in zip(pts, pts[1:] + pts[:1])] if len(pts) > 2 else []
         elif tag == "path":
             segs = _path_segments(a.get("d", ""))
         elif tag == "rect" and "%" not in a.get("width", "") + a.get("height", ""):
@@ -326,6 +348,11 @@ def _collect(root):
                 rx = _num(a.get("r") if tag == "circle" else a.get("rx")) * abs(ctm[0])
                 ry = _num(a.get("r") if tag == "circle" else a.get("ry")) * abs(ctm[3])
                 covers.append((idx, "ellipse", (c[0], c[1], rx, ry), fill, alpha))
+        # 塗った多角形（polygon と、1 つながりで円弧の無い path）。svglib の poly・tube・heart の区域（2026-12-02）
+        elif (tag in ("polygon", "path") and fill not in (None, "none") and alpha > 0.3 and len(segs) >= 3
+              and (tag == "polygon" or (len(re.findall(r"[Mm]", a.get("d", ""))) == 1
+                                        and not re.search(r"[Aa]", a.get("d", ""))))):
+            covers.append((idx, "poly", [_ap(ctm, x0, y0) for x0, y0, _x1, _y1 in segs], fill, alpha))
         for ch in el:
             walk(ch, ctm, inh, op)
 
@@ -336,6 +363,12 @@ def _collect(root):
 def _covered(kind, g, x, y) -> bool:
     if kind == "rect":
         return g[0] - 0.5 <= x <= g[2] + 0.5 and g[1] - 0.5 <= y <= g[3] + 0.5
+    if kind == "poly":  # 点が多角形の中にあるか（右へ伸ばした半直線が辺を奇数回よぎる）
+        inside = False
+        for (x0, y0), (x1, y1) in zip(g, g[1:] + g[:1]):
+            if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                inside = not inside
+        return inside
     cx, cy, rx, ry = g
     return rx > 0 and ry > 0 and ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0
 
@@ -393,9 +426,9 @@ GRAY_MIN = 0.025
 SIZE_KINDS_MAX = 4
 # SVG のラベルによく使う表記。
 NOTATION = [
-    (re.compile(r"(?<![A-Za-z0-9])(IC|EC|ED|LD)50(?![0-9])"), "IC₅₀ のように下付きで書く"),
-    (re.compile(r"(?<![A-Za-z])log(2|10)(?![0-9])"), "log₂・log₁₀ のように下付きで書く"),
-    (re.compile(r"(?<![A-Za-z0-9])CO2(?![0-9])"), "CO₂ と書く"),
+    (re.compile(r"(?<![A-Za-z0-9])(IC|EC|ED|LD)50(?![0-9])"), "IC₅₀ のように下付きで書く（svglib なら IC_{50}）"),
+    (re.compile(r"(?<![A-Za-z])log(2|10)(?![0-9])"), "log₂・log₁₀ のように下付きで書く（svglib なら log_{2}）"),
+    (re.compile(r"(?<![A-Za-z0-9])CO2(?![0-9])"), "CO₂ と書く（svglib なら CO_{2}）"),
     (re.compile(r"(?<![A-Za-z0-9_])[Pp](?:\s*=(?!\s)|=\s)"), "P = 0.03 のように = の前後に空白を入れる"),
 ]
 _NAMED = {"white": "#ffffff", "black": "#000000", "gray": "#808080", "grey": "#808080", "red": "#ff0000",
@@ -489,7 +522,7 @@ def contrast_findings(texts, covers) -> list[dict]:
     """文字の色と、文字の下のいちばん近い塗り（無ければ白）の対比。"""
     out = []
     for tidx, s, size, _x, _y, _box, ctm, info in texts:
-        if info["marks"]:
+        if info["marks"] or info.get("dim"):  # save(focus=) でわざと薄くした部品の字は数えない
             continue
         fg = _hex(info["fill"])
         if fg is None:
@@ -587,8 +620,9 @@ def marker_ref_findings(svg: str) -> list[str]:
 def notation_findings(texts) -> list[str]:
     out = []
     for _i, s, *_rest in texts:
+        note = _rest[-1].get("note") or s
         for pat, how in NOTATION:
-            m = pat.search(s)
+            m = pat.search(note)
             if m:
                 out.append(f"書き方: 「{_short(s, 24)}」の「{m.group(0).strip()}」→ {how}")
     return list(dict.fromkeys(out))

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 272" width="450" height="272" data-place-mm="95.25" data-target="md" font-family="'Hiragino Sans','Noto Sans CJK JP','Noto Sans JP','Yu Gothic',sans-serif" fill="#222222">
+<title>Cross-validation folds</title>
+<desc>Four cross-validation folds over eight samples. Each row holds out a different pair for validation.</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="225.0" y="34.0" font-size="19" text-anchor="middle" font-weight="bold">Cross-validation folds</text>
+<rect x="40.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="58.0" y="95.2" font-size="12" text-anchor="middle">1</text>
+<rect x="80.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="98.0" y="95.2" font-size="12" text-anchor="middle">2</text>
+<rect x="120.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="138.0" y="95.2" font-size="12" text-anchor="middle">3</text>
+<rect x="160.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="178.0" y="95.2" font-size="12" text-anchor="middle">4</text>
+<rect x="200.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="218.0" y="95.2" font-size="12" text-anchor="middle">5</text>
+<rect x="240.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="258.0" y="95.2" font-size="12" text-anchor="middle">6</text>
+<rect x="280.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="298.0" y="95.2" font-size="12" text-anchor="middle">7</text>
+<rect x="320.0" y="78.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="338.0" y="95.2" font-size="12" text-anchor="middle">8</text>
+<rect x="40.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="58.0" y="125.2" font-size="12" text-anchor="middle">1</text>
+<rect x="80.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="98.0" y="125.2" font-size="12" text-anchor="middle">2</text>
+<rect x="120.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="138.0" y="125.2" font-size="12" text-anchor="middle">3</text>
+<rect x="160.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="178.0" y="125.2" font-size="12" text-anchor="middle">4</text>
+<rect x="200.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="218.0" y="125.2" font-size="12" text-anchor="middle">5</text>
+<rect x="240.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="258.0" y="125.2" font-size="12" text-anchor="middle">6</text>
+<rect x="280.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="298.0" y="125.2" font-size="12" text-anchor="middle">7</text>
+<rect x="320.0" y="108.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="338.0" y="125.2" font-size="12" text-anchor="middle">8</text>
+<rect x="40.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="58.0" y="155.2" font-size="12" text-anchor="middle">1</text>
+<rect x="80.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="98.0" y="155.2" font-size="12" text-anchor="middle">2</text>
+<rect x="120.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="138.0" y="155.2" font-size="12" text-anchor="middle">3</text>
+<rect x="160.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="178.0" y="155.2" font-size="12" text-anchor="middle">4</text>
+<rect x="200.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="218.0" y="155.2" font-size="12" text-anchor="middle">5</text>
+<rect x="240.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="258.0" y="155.2" font-size="12" text-anchor="middle">6</text>
+<rect x="280.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="298.0" y="155.2" font-size="12" text-anchor="middle">7</text>
+<rect x="320.0" y="138.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="338.0" y="155.2" font-size="12" text-anchor="middle">8</text>
+<rect x="40.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="58.0" y="185.2" font-size="12" text-anchor="middle">1</text>
+<rect x="80.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="98.0" y="185.2" font-size="12" text-anchor="middle">2</text>
+<rect x="120.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="138.0" y="185.2" font-size="12" text-anchor="middle">3</text>
+<rect x="160.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="178.0" y="185.2" font-size="12" text-anchor="middle">4</text>
+<rect x="200.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="218.0" y="185.2" font-size="12" text-anchor="middle">5</text>
+<rect x="240.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="258.0" y="185.2" font-size="12" text-anchor="middle">6</text>
+<rect x="280.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="298.0" y="185.2" font-size="12" text-anchor="middle">7</text>
+<rect x="320.0" y="168.0" width="36.0" height="26.0" rx="4" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="338.0" y="185.2" font-size="12" text-anchor="middle">8</text>
+<text x="366.0" y="95.3" font-size="12" text-anchor="start">Fold 1</text>
+<text x="366.0" y="125.3" font-size="12" text-anchor="start">Fold 2</text>
+<text x="366.0" y="155.3" font-size="12" text-anchor="start">Fold 3</text>
+<text x="366.0" y="185.3" font-size="12" text-anchor="start">Fold 4</text>
+<rect x="40" y="217" width="16" height="12" rx="3" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="66.0" y="228.0" font-size="12" text-anchor="start">Train</text>
+<rect x="126.64" y="217" width="16" height="12" rx="3" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="152.6" y="228.0" font-size="12" text-anchor="start">Validate</text>
+<text x="225.0" y="256.0" font-size="12" text-anchor="middle" fill="#555555">Eight illustrative samples</text>
+</svg>
