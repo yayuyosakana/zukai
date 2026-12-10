@@ -2,7 +2,9 @@
 # svg2png.sh — SVG を viewBox のサイズそのまま（2 倍解像度）で PNG にする。目視確認用。
 # usage: svg2png.sh file.svg [out.png]
 #   out.png を省くと /tmp/zukai_preview/<名前>.png に出す。
-# macOS の qlmanage は横長の SVG の右側を切り落とすので使わない。Chrome headless を使う。
+# 描画は resvg（SVG 専用。macOS は brew install resvg）。無ければ Chrome headless、rsvg-convert の順に使う。
+# Codex のサンドボックス内では Chrome が起動直後に落ち、macOS の終了警告が出るので起動しない。
+# macOS の qlmanage は横長の SVG の右側を切り落とすので使わない。
 set -euo pipefail
 svg="$1"
 out="${2:-}"
@@ -29,15 +31,18 @@ for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
          "$(command -v chromium-browser 2>/dev/null || true)"; do
   if [ -n "$c" ] && [ -x "$c" ]; then chrome="$c"; break; fi
 done
+if [ -n "${CODEX_SANDBOX:-}" ]; then chrome=""; fi
 
 abs="$(cd "$(dirname "$svg")" && pwd)/$(basename "$svg")"
-if [ -n "$chrome" ]; then
+if command -v resvg >/dev/null 2>&1; then
+  resvg --zoom 2 --background white "$svg" "$out"
+elif [ -n "$chrome" ]; then
   "$chrome" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=2 \
     --window-size="${W},${H}" --screenshot="$out" "file://$abs" >/dev/null 2>&1
 elif command -v rsvg-convert >/dev/null 2>&1; then
   rsvg-convert -z 2 -o "$out" "$svg"
 else
-  echo "Chrome も rsvg-convert も見つからない。PNG にできないので、SVG を直接 Read で確認する。" >&2
+  echo "使える描画ツールが無い。resvg を入れる（macOS は brew install resvg）か、SVG を直接 Read で確認する。" >&2
   exit 1
 fi
 echo "$out ${W}x${H}"
