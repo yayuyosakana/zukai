@@ -8,7 +8,15 @@ This README asked zukai to illustrate its own instructions. Follow the paper cha
 
 ## Figure gallery
 
-Select any figure to open its SVG. All plotted data are synthetic.
+Select any figure to open its SVG. All plotted data are synthetic, and the anatomy figures are schematics.
+
+### Draw the thing itself
+
+[![A liver, gallbladder, duodenum, and pancreas joined by ducts, with numbered stones at three places and a card explaining what each one blocks](examples/gallstones.svg)](examples/gallstones.svg)
+
+When position matters, zukai can draw the shapes instead of naming them in boxes. Follow each numbered stone to its card. The farther along the ducts a stone gets stuck, the more it blocks: first the gallbladder, then bile from the liver, then bile and pancreatic juice together.
+
+### Diagrams and charts
 
 <table>
   <tr>
@@ -59,6 +67,18 @@ Select any figure to open its SVG. All plotted data are synthetic.
       Each row is one fold. Orange cells are held out for validation and blue cells are used for training.
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <strong>Network with several stages</strong><br>
+      <a href="examples/brachial-plexus.svg"><img src="examples/brachial-plexus.svg" width="450" alt="Nerve roots C5 to T1 join into three trunks, regroup into three cords, and end as five nerves of the arm"></a><br>
+      The nerves of the arm split and rejoin. Follow orange to the posterior cord and blue to the other two.
+    </td>
+    <td width="50%">
+      <strong>Two states, side by side</strong><br>
+      <a href="examples/diaphragm.svg"><img src="examples/diaphragm.svg" width="450" alt="Two chests seen from the front. Both sides of the healthy diaphragm move down on a breath in, while the paralyzed right side moves up"></a><br>
+      Compare the arrows. Breathing in lowers a healthy diaphragm, but the paralyzed side rises.
+    </td>
+  </tr>
 </table>
 
 ### Worked example: trace requests through a cache
@@ -75,7 +95,7 @@ In your project directory, run the [skills CLI](https://github.com/vercel-labs/s
 npx skills add yayuyosakana/zukai --skill zukai
 ```
 
-You can also clone the repository and place the whole [`skills/zukai`](skills/zukai) folder in a skills directory your agent discovers. The scripts use Python 3.10+ and the standard library. The Markdown checker uses Git to find the repository root. PNG previews are optional and use Chrome, Chromium, or `rsvg-convert`.
+You can also clone the repository and place the whole [`skills/zukai`](skills/zukai) folder in a skills directory your agent discovers. The scripts use Python 3.10+ and the standard library. The Markdown checker uses Git to find the repository root. PNG previews are optional. They use [resvg](https://github.com/linebender/resvg) (`brew install resvg` on macOS) and fall back to Chrome, Chromium, or `rsvg-convert`. Install resvg if you use Codex, because Chrome cannot start inside its macOS sandbox.
 
 ## Try it
 

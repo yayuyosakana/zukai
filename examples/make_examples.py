@@ -1,5 +1,6 @@
 """Generate the README gallery using synthetic data."""
 
+import math
 from pathlib import Path
 import statistics
 import sys
@@ -7,7 +8,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "skills" / "zukai" / "scripts"))
 
-from svglib import Fig
+from svglib import Fig, Node
 
 
 def readme_self_portrait():
@@ -230,6 +231,128 @@ def request_routing():
     )
 
 
+def gallstones():
+    # Where a stone sits decides which flow backs up. Look at the three numbered stones first.
+    # Hand-placed schematic: positions show the order along the ducts, not real sizes.
+    fig = Fig(900, 452, display_px=780)
+    bile, bile_edge = fig.kinds["lymph"]
+    fig.text(27, 37, "Where a gallstone sticks decides what backs up", size=22, anchor="start", bold=True)
+
+    fig.poly([(58, 112), (92, 74), (180, 60), (300, 60), (420, 66), (500, 84), (472, 106), (392, 122),
+              (310, 140), (212, 158), (112, 166), (62, 148)], "organ", smooth=True,
+             label="Liver", size=15, label_at=(140, 116))
+    fig.poly([(248, 296), (330, 292), (420, 286), (515, 268), (560, 276), (548, 302), (474, 322),
+              (414, 338), (396, 368), (366, 386), (292, 388), (252, 376), (242, 334)], "fat", smooth=True)
+    fig.tube([(372, 266), (276, 266), (226, 292), (214, 344), (232, 394), (296, 412), (430, 404)], "organ", width=34)
+
+    # Draw every duct edge first, then every fill, so the branches open into one another and the gallbladder.
+    fig.curve([(540, 285), (450, 304), (376, 330), (322, 358), (288, 369)], color=fig.kinds["dec"][1], width=5)
+    ducts = [
+        [(206, 122), (300, 160)],
+        [(396, 106), (300, 160)],
+        [(254, 184), (272, 206), (297, 217)],
+        [(300, 160), (301, 220), (306, 272), (314, 318), (308, 352), (284, 370), (236, 372)],
+    ]
+    for path in ducts:
+        fig.curve(path, color=bile_edge, width=13)
+    fig.poly([(260, 182), (246, 216), (206, 264), (166, 286), (138, 272), (144, 236), (182, 200), (232, 176)],
+             "lymph", smooth=True)
+    for path in ducts:
+        fig.curve(path, color=bile, width=10)
+
+    fig.leader(160, 250, 116, 250, "Gallbladder", size=15)
+    fig.leader(214, 344, 116, 344, "Duodenum", size=15)
+    fig.leader(530, 296, 546, 324, "Pancreas", size=15, anchor="start")
+    fig.leader(404, 319, 424, 351, "Pancreatic duct", size=15, anchor="start")
+
+    stones = [
+        (271, 205, 72, "1 · Cystic duct\nThe gallbladder cannot drain\nRisk: cholecystitis"),
+        (313, 312, 198, "2 · Common bile duct\nThe liver's bile cannot drain\nRisk: jaundice, cholangitis"),
+        (262, 371, 324, "3 · Ampulla\nBoth ducts are blocked\nRisk: jaundice, pancreatitis"),
+    ]
+    for number, (x, y, card_y, label) in enumerate(stones, start=1):
+        card = fig.box(640, card_y, 240, 92, "plain", label, size=17, sub_size=15)
+        fig.line(x, y, card.x, card.cy, color="#555555", width=1.2)
+        fig.ellipse(x, y, 14, 14, fill="#444444", stroke="#222222", label=str(number), size=14, bold=True)
+    fig.text(27, 443, "Front view. Schematic, not to scale.", size=14, anchor="start", color="#555555")
+    fig.save(HERE / "gallstones.svg", title="Where a gallstone sticks decides what backs up",
+             desc="A liver, gallbladder, duodenum, and pancreas joined by ducts. Stones at three places block different flows.")
+
+
+def brachial_plexus():
+    # Five roots regroup into five nerves. Follow the blue and orange lines from trunks to cords.
+    fig = gallery_figure("Brachial plexus: five roots, five nerves")
+    blue, orange = fig.kinds["enc"][1], fig.kinds["dec"][1]
+    boxes = []
+
+    def column(x, w, heading, items):
+        fig.text(x + w / 2, 62, heading, size=12, color="#555555")
+        nodes = [Node(x, 75 + 34 * row, w, 26) for _, row, _ in items]
+        boxes.extend((node, name, kind) for node, (name, _, kind) in zip(nodes, items))
+        return nodes
+
+    roots = column(8, 34, "Roots", [(name, row, "data") for row, name in enumerate(["C5", "C6", "C7", "C8", "T1"])])
+    trunks = column(78, 62, "Trunks", [("Upper", 0.5, "data"), ("Middle", 2, "data"), ("Lower", 3.5, "data")])
+    cords = column(202, 78, "Cords", [("Lateral", 0.5, "enc"), ("Medial", 1.8, "enc"), ("Posterior", 3.5, "dec")])
+    nerves = column(314, 132, "Nerves", [("Musculocutaneous", 0, "enc"), ("Median", 1, "enc"), ("Ulnar", 2, "enc"),
+                                         ("Axillary", 3, "dec"), ("Radial", 4, "dec")])
+
+    def join(pairs, color, width=2, leave=0.5):
+        for start, end in pairs:
+            fig.connect(start, end, "right", "left", color=color, width=width, head=False, route="curve", gap=0, snap=0,
+                        fa=leave)
+
+    join(zip(roots, [trunks[0], trunks[0], trunks[1], trunks[2], trunks[2]]), "#555555")
+    join([(trunk, cords[2]) for trunk in trunks], orange, leave=0.75)
+    anterior = [(trunks[0], cords[0]), (trunks[1], cords[0]), (trunks[2], cords[1])]
+    join(anterior, "#ffffff", width=6, leave=0.25)  # A white edge shows which lines pass in front.
+    join(anterior, blue, leave=0.25)
+    join([(cords[0], nerves[0]), (cords[0], nerves[1]), (cords[1], nerves[1]), (cords[1], nerves[2])], blue)
+    join([(cords[2], nerves[3]), (cords[2], nerves[4])], orange)
+    for node, name, kind in boxes:
+        fig.box(node.x, node.y, node.w, node.h, kind, name, size=12, rx=6)
+    fig.legend(74, 260, [(blue, "Anterior divisions"), (orange, "Posterior divisions")], size=12, horizontal=True)
+    fig.save(HERE / "brachial-plexus.svg",
+             desc="Roots C5 to T1 form three trunks. Their divisions regroup into three cords and five nerves.")
+
+
+def diaphragm():
+    # The paralyzed side rises on a breath in. Compare the arrow on the far left with the one in the right panel.
+    fig = gallery_figure("Diaphragm: healthy and paralyzed")
+    muscle = fig.kinds["muscle"][1]
+
+    def dome(x0, x1, peak):
+        # The outer end attaches lower than the end beside the heart.
+        return [(x0 + (x1 - x0) * i / 24, 208 - 16 * i / 24 + (peak - 200) * math.sin(math.pi * i / 24)) for i in range(25)]
+
+    def chest(x, heading, right, left):
+        fig.text(x + 96, 62, heading, size=14, bold=True)
+        for x0, x1, (rest, breath_in) in ((x, x + 84, right), (x + 192, x + 112, left)):
+            at_rest, inhaled = dome(x0, x1, rest), dome(x0, x1, breath_in)
+            lung_top = [(px, 190 - 114 * math.sin(math.pi * (i + 1) / 26) ** 0.45) for i, (px, _) in enumerate(inhaled)]
+            fig.poly([*lung_top, *reversed(inhaled)], "air", width=1.2)
+            fig.curve(at_rest, color="#555555", width=1.5, dashed=True, smooth=False)
+            fig.curve(inhaled, color=muscle, width=3.5, smooth=False)
+            peak, start = min(at_rest, key=lambda point: point[1])
+            end = min(y for _, y in inhaled)
+            fig.curve([(peak, start), (peak, end + (4 if end < start else -4))],
+                      color="#222222", width=2, head=True)
+        fig.ellipse(x + 98, 170, 13, 20, "organ")
+        fig.curve([(x + 84, 192), (x + 112, 192)], color=muscle, width=3.5)
+        fig.text(x + 42, 226, "Right", size=12)
+        fig.text(x + 152, 226, "Left", size=12)
+
+    chest(20, "Healthy", (146, 172), (152, 178))
+    chest(238, "Right side paralyzed", (142, 112), (152, 178))
+    fig.line(118, 243, 142, 243, color="#555555", width=1.5, dashed=True)
+    fig.text(148, 247, "At rest", size=12, anchor="start")
+    fig.line(220, 243, 244, 243, color=muscle, width=3.5)
+    fig.text(250, 247, "Breathing in", size=12, anchor="start")
+    fig.caption("Front view. Schematic, not to scale.", y=265, size=12)
+    fig.save(HERE / "diaphragm.svg",
+             desc="On a breath in, both sides of a healthy diaphragm descend. A paralyzed right side rises instead.")
+
+
 if __name__ == "__main__":
     readme_self_portrait()
     workflow()
@@ -241,3 +364,6 @@ if __name__ == "__main__":
     branch_merge()
     folds()
     request_routing()
+    gallstones()
+    brachial_plexus()
+    diaphragm()

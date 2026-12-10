@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 272" width="450" height="272" data-place-mm="95.25" data-target="md" font-family="'Hiragino Sans','Noto Sans CJK JP','Noto Sans JP','Yu Gothic',sans-serif" fill="#222222">
+<title>Brachial plexus: five roots, five nerves</title>
+<desc>Roots C5 to T1 form three trunks. Their divisions regroup into three cords and five nerves.</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="225.0" y="34.0" font-size="19" text-anchor="middle" font-weight="bold">Brachial plexus: five roots, five nerves</text>
+<text x="25.0" y="62.0" font-size="12" text-anchor="middle" fill="#555555">Roots</text>
+<text x="109.0" y="62.0" font-size="12" text-anchor="middle" fill="#555555">Trunks</text>
+<text x="241.0" y="62.0" font-size="12" text-anchor="middle" fill="#555555">Cords</text>
+<text x="380.0" y="62.0" font-size="12" text-anchor="middle" fill="#555555">Nerves</text>
+<path d="M42.0,88.0 C72.0,88.0 48.0,105.0 78.0,105.0" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round"/>
+<path d="M42.0,122.0 C72.0,122.0 48.0,105.0 78.0,105.0" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round"/>
+<path d="M42.0,156.0 C72.0,156.0 48.0,156.0 78.0,156.0" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round"/>
+<path d="M42.0,190.0 C72.0,190.0 48.0,207.0 78.0,207.0" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round"/>
+<path d="M42.0,224.0 C72.0,224.0 48.0,207.0 78.0,207.0" fill="none" stroke="#555555" stroke-width="2" stroke-linejoin="round"/>
+<path d="M140.0,111.5 C185.5,111.5 156.5,207.0 202.0,207.0" fill="none" stroke="#D55E00" stroke-width="2" stroke-linejoin="round"/>
+<path d="M140.0,162.5 C170.5,162.5 171.5,207.0 202.0,207.0" fill="none" stroke="#D55E00" stroke-width="2" stroke-linejoin="round"/>
+<path d="M140.0,213.5 C170.0,213.5 172.0,207.0 202.0,207.0" fill="none" stroke="#D55E00" stroke-width="2" stroke-linejoin="round"/>
+<path d="M140.0,98.5 C170.0,98.5 172.0,105.0 202.0,105.0" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+<path d="M140.0,149.5 C170.5,149.5 171.5,105.0 202.0,105.0" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+<path d="M140.0,200.5 C172.2,200.5 169.8,149.2 202.0,149.2" fill="none" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+<path d="M140.0,98.5 C170.0,98.5 172.0,105.0 202.0,105.0" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M140.0,149.5 C170.5,149.5 171.5,105.0 202.0,105.0" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M140.0,200.5 C172.2,200.5 169.8,149.2 202.0,149.2" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M280.0,105.0 C310.0,105.0 284.0,88.0 314.0,88.0" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M280.0,105.0 C310.0,105.0 284.0,122.0 314.0,122.0" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M280.0,149.2 C310.0,149.2 284.0,122.0 314.0,122.0" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M280.0,149.2 C310.0,149.2 284.0,156.0 314.0,156.0" fill="none" stroke="#0072B2" stroke-width="2" stroke-linejoin="round"/>
+<path d="M280.0,207.0 C310.0,207.0 284.0,190.0 314.0,190.0" fill="none" stroke="#D55E00" stroke-width="2" stroke-linejoin="round"/>
+<path d="M280.0,207.0 C310.0,207.0 284.0,224.0 314.0,224.0" fill="none" stroke="#D55E00" stroke-width="2" stroke-linejoin="round"/>
+<rect x="8.0" y="75.0" width="34.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="25.0" y="92.2" font-size="12" text-anchor="middle">C5</text>
+<rect x="8.0" y="109.0" width="34.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="25.0" y="126.2" font-size="12" text-anchor="middle">C6</text>
+<rect x="8.0" y="143.0" width="34.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="25.0" y="160.2" font-size="12" text-anchor="middle">C7</text>
+<rect x="8.0" y="177.0" width="34.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="25.0" y="194.2" font-size="12" text-anchor="middle">C8</text>
+<rect x="8.0" y="211.0" width="34.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="25.0" y="228.2" font-size="12" text-anchor="middle">T1</text>
+<rect x="78.0" y="92.0" width="62.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="109.0" y="109.2" font-size="12" text-anchor="middle">Upper</text>
+<rect x="78.0" y="143.0" width="62.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="109.0" y="160.2" font-size="12" text-anchor="middle">Middle</text>
+<rect x="78.0" y="194.0" width="62.0" height="26.0" rx="6" fill="#E8E8E8" stroke="#555555" stroke-width="1.5"/>
+<text x="109.0" y="211.2" font-size="12" text-anchor="middle">Lower</text>
+<rect x="202.0" y="92.0" width="78.0" height="26.0" rx="6" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="241.0" y="109.2" font-size="12" text-anchor="middle">Lateral</text>
+<rect x="202.0" y="136.2" width="78.0" height="26.0" rx="6" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="241.0" y="153.4" font-size="12" text-anchor="middle">Medial</text>
+<rect x="202.0" y="194.0" width="78.0" height="26.0" rx="6" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="241.0" y="211.2" font-size="12" text-anchor="middle">Posterior</text>
+<rect x="314.0" y="75.0" width="132.0" height="26.0" rx="6" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="380.0" y="92.2" font-size="12" text-anchor="middle">Musculocutaneous</text>
+<rect x="314.0" y="109.0" width="132.0" height="26.0" rx="6" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="380.0" y="126.2" font-size="12" text-anchor="middle">Median</text>
+<rect x="314.0" y="143.0" width="132.0" height="26.0" rx="6" fill="#E8F2F8" stroke="#0072B2" stroke-width="1.5"/>
+<text x="380.0" y="160.2" font-size="12" text-anchor="middle">Ulnar</text>
+<rect x="314.0" y="177.0" width="132.0" height="26.0" rx="6" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="380.0" y="194.2" font-size="12" text-anchor="middle">Axillary</text>
+<rect x="314.0" y="211.0" width="132.0" height="26.0" rx="6" fill="#FBF1E8" stroke="#D55E00" stroke-width="1.5"/>
+<text x="380.0" y="228.2" font-size="12" text-anchor="middle">Radial</text>
+<line x1="74" y1="255" x2="94" y2="255" stroke="#0072B2" stroke-width="3"/>
+<text x="100.0" y="260.0" font-size="12" text-anchor="start">Anterior divisions</text>
+<line x1="240.56" y1="255" x2="260.56" y2="255" stroke="#D55E00" stroke-width="3"/>
+<text x="266.6" y="260.0" font-size="12" text-anchor="start">Posterior divisions</text>
+</svg>
